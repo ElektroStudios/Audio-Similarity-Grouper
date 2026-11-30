@@ -16,7 +16,7 @@ from ..settings import (AUTOK_ENGINE_LABELS, DB_COLLISION_LABELS, EXTENSION_DESC
                         INFERENCE_ENGINE_LABELS, NORMALIZATION_LABELS, OUTPUT_COLLISION_LABELS, OUTPUT_MODE_LABELS,
                         OUTPUT_MODES, STANDARD_EXTENSIONS, WHEN_FINISHED, WHEN_FINISHED_LABELS)
 from .icons import ICONS
-from .widgets import ElidedLabel, FolderLineEdit, LogView, SilhouetteBarDelegate, StateProgressBar
+from .widgets import ElidedLabel, FolderLineEdit, FolderNameValidator, LogView, SilhouetteBarDelegate, StateProgressBar
 
 SPIN_WIDTH = 150
 NORMALIZATION_HELP = {
@@ -695,8 +695,11 @@ class UiBuilderMixin:
         form = self._form(grp)
         self.txt_prefix = QLineEdit()
         self.txt_prefix.setFixedWidth(SPIN_WIDTH)
+        self.txt_prefix.setMaxLength(100)
+        self.txt_prefix.setValidator(FolderNameValidator(self.txt_prefix))
         self.txt_prefix.setToolTip("Name prefix of each cluster folder and playlist (for example 'Cluster_' creates "
-                                   "'Cluster_01', 'Cluster_02'...).")
+                                   "'Cluster_01', 'Cluster_02'...).\nCharacters that are not allowed in folder "
+                                   "names (< > : \" / \\ | ? *) cannot be typed.")
         form.addRow("Cluster Folder Prefix:", self.txt_prefix)
         self.cmb_output_collision = QComboBox()
         for key, label in OUTPUT_COLLISION_LABELS.items():

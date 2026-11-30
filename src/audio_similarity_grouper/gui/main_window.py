@@ -1055,7 +1055,7 @@ class MainWindow(UiBuilderMixin, QMainWindow):
             self.show_error("Invalid Settings", "\n".join(f"• {e}" for e in errors))
             return None
         if not s.input_dir:
-            self.show_error("Input Folder Required", "Select the folder with the music first.")
+            self.show_error("Input Folder Required", "Select a folder with audio files first.")
             return None
         r = s.resolved()  # Relative paths ('.\\..\\Music') and %VARIABLES% -> absolute paths.
         input_path = Path(r.input_dir)

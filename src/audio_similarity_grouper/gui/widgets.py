@@ -6,7 +6,8 @@ from datetime import datetime
 from pathlib import Path
 
 from PySide6.QtCore import QEvent, QObject, QRect, QSize, Qt, QTimer, Signal
-from PySide6.QtGui import QColor, QFont, QFontDatabase, QIcon, QPainter, QTextCharFormat, QTextCursor
+from PySide6.QtGui import (QColor, QFont, QFontDatabase, QIcon, QPainter, QTextCharFormat, QTextCursor,
+                           QValidator)
 from PySide6.QtWidgets import (QAbstractItemView, QApplication, QCheckBox, QComboBox, QDialog, QDialogButtonBox,
                                QHBoxLayout, QLabel, QLineEdit, QPlainTextEdit, QProgressBar, QPushButton, QSizePolicy,
                                QStyledItemDelegate, QTableWidgetItem, QToolTip, QVBoxLayout, QWidget)
@@ -14,6 +15,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QApplication, QCheckBox, QComb
 from .. import APP_ARCHITECTURE, APP_AUTHOR, APP_DESCRIPTION, APP_NAME, APP_URL, APP_VERSION
 from ..formatting import sentence_lines, single_line
 from ..platform_utils import package_version
+from ..settings import strip_invalid_folder_name_chars
 from .icons import ICONS
 from .themes import LOG_COLORS
 
@@ -95,6 +97,16 @@ class ElidedLabel(QLabel):
         rect = self.contentsRect().adjusted(self.margin(), self.margin(), -self.margin(), -self.margin())
         self.style().drawItemText(painter, rect, int(self.alignment() | Qt.AlignVCenter), self.palette(),
                                   self.isEnabled(), self.displayed_text(), self.foregroundRole())
+
+
+class FolderNameValidator(QValidator):
+    """Silently drops the characters Windows does not allow in folder names, whether typed or pasted."""
+
+    def validate(self, text: str, pos: int):
+        clean = strip_invalid_folder_name_chars(text)
+        if clean != text:
+            pos = max(0, pos - (len(text) - len(clean)))
+        return QValidator.Acceptable, clean, pos
 
 
 class FolderLineEdit(QLineEdit):

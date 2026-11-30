@@ -39,6 +39,8 @@ install:
           choco install python312 --no-progress -y --params "/InstallDir:$env:PYTHON"
       }
       & "$env:PYTHON\python.exe" --version
+      # FFmpeg creates the test files of the formats decoded through it (16 tests are skipped without it).
+      if (-not (Get-Command ffmpeg -ErrorAction SilentlyContinue)) { choco install ffmpeg --no-progress -y }
   - >-
     "%PYTHON%\python.exe" -m pip install --upgrade pip
 

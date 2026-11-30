@@ -98,6 +98,23 @@ def default_cache_db_path() -> Path:
     return app_base_dir() / DEFAULT_CACHE_DB_NAME
 
 
+# Characters Windows does not allow in file and folder names (plus the control characters 0-31).
+INVALID_FOLDER_NAME_CHARS = '<>:"/\\|?*'
+
+
+def is_invalid_folder_name_char(ch: str) -> bool:
+    return ch in INVALID_FOLDER_NAME_CHARS or ord(ch) < 32
+
+
+def has_invalid_folder_name_chars(text: str) -> bool:
+    return any(is_invalid_folder_name_char(ch) for ch in text)
+
+
+def strip_invalid_folder_name_chars(text: str) -> str:
+    """Removes the characters that are not allowed in Windows file and folder names."""
+    return "".join(ch for ch in text if not is_invalid_folder_name_char(ch))
+
+
 def normalize_extension(raw: str) -> str:
     """Normalizes a user-entered extension to '.ext' lowercase form; raises ValueError if invalid."""
     ext = (raw or "").strip().lower()
@@ -150,7 +167,7 @@ class AppSettings:
     excluded_folders: str = ""
     # --- Main tab ---
     cluster_mode: str = "fixed"
-    fixed_k: int = 30
+    fixed_k: int = 10
     auto_unattended: bool = False
     output_mode: str = "copy"
     when_finished: str = "nothing"
@@ -283,7 +300,7 @@ class AppSettings:
             errors.append(f"Invalid inference engine: {self.inference_engine!r}.")
         if not self.cluster_prefix.strip():
             errors.append("The cluster folder prefix cannot be empty.")
-        elif any(ch in self.cluster_prefix for ch in '<>:"/\\|?*'):
+        elif has_invalid_folder_name_chars(self.cluster_prefix):
             errors.append("The cluster folder prefix contains characters that are not allowed in folder names.")
         if not self.model_id.strip():
             errors.append("The YAMNet model ID cannot be empty.")

@@ -892,10 +892,10 @@ def test_cancel_saves_the_analyzed_files_even_below_the_commit_batch(window, qtb
 def test_activity_log_is_always_single_line(window):
     w = window
     w.log("info", "[BACKUP] Automatic backup created:\n    C:\\backups\\x.db")
-    w.show_error("Input Folder Required", "Select the folder with the music first.")
+    w.show_error("Input Folder Required", "Select a folder with audio files first.")
     entries = [e[2] for e in w.log_view.entries[-2:]]
     assert entries == ["[BACKUP] Automatic backup created: C:\\backups\\x.db",
-                       "[ERROR] Input Folder Required: Select the folder with the music first."]
+                       "[ERROR] Input Folder Required: Select a folder with audio files first."]
 
 
 def test_dependency_check_separates_the_onnx_section(window, monkeypatch):
@@ -953,3 +953,15 @@ def test_database_from_a_newer_version_is_refused_with_a_message(window, qtbot, 
     assert window.ensure_cache_consistency(window.collect_settings()) is False
     errors = [d for d in dialogs() if "Database Error" in d[1]]
     assert errors and "newer version" in errors[-1][2]
+
+
+def test_cluster_prefix_cannot_receive_characters_not_allowed_in_folder_names(window, qtbot):
+    edit = window.txt_prefix
+    edit.clear()
+    edit.setFocus()
+    qtbot.keyClicks(edit, 'My*Clu:ster?<1>|"/\\_')
+    assert edit.text() == "MyCluster1_"
+    edit.selectAll()
+    edit.insert("Pasted: A/B?")  # Same path as pasting from the clipboard.
+    assert edit.text() == "Pasted AB"
+    assert window.collect_settings().cluster_prefix == "Pasted AB"

@@ -28,6 +28,10 @@ Each entry is a real mistake or a correction the maintainer had to ask for. Chec
   restored the audio label before the backup label.
 - `ElidedLabel` minimum width must include the ellipsis, or the last digits of figures are cut.
 - Flaky GUI timing on Windows: wait for conditions (`waitUntil`, settle loops), never fixed sleeps.
+- The Windows clock can return the same microsecond (and the same `time.time()`) for consecutive calls. Anything
+  named or ordered by timestamp (backups) must stay unique and ordered without relying on the clock advancing:
+  `backup_database` numbers same-tick names monotonically and forces strictly increasing mtimes. It failed on
+  AppVeyor, never on the maintainer's PC: test such code with a frozen clock.
 
 ## UI
 

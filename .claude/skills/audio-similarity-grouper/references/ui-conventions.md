@@ -40,6 +40,12 @@ dictionaries in `gui/themes.py`. Both themes (Dark and Light, plus "System") mus
   color, which is why `dim_text` exists. Verify by grabbing the widget and reading pixel colors, not by eye only.
 - The minimum window width must keep Pause and Cancel visible (`test_minimum_width_keeps_pause_and_cancel_visible`).
 
+## Input validation
+
+- Text boxes that become part of a file or folder name (the cluster folder prefix) use `FolderNameValidator`, which
+  silently drops the characters Windows does not allow (`< > : " / \ | ? *` and control characters) whether typed
+  or pasted. `AppSettings.validate()` checks the same rule with `has_invalid_folder_name_chars` for settings files.
+
 ## Buttons, icons and colors
 
 - Icons are vector drawings in `gui/icons.py` (`draw(name, painter, color)`), created through

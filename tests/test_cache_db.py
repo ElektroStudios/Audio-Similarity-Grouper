@@ -306,3 +306,24 @@ def test_hash_cache_and_rekey(paths):
     assert (renamed, conflicts) == (1, 1) and keys == ["new0", "track2"]
     cols = [r[1] for r in sqlite3.connect(db).execute("PRAGMA table_info(embeddings)")]
     assert cols == ["file_name", "sample_duration", "trim_silence_top_db", "enable_rms_normalization", "embedding"]
+
+
+def test_backups_made_within_the_same_clock_tick_never_overwrite_each_other(tmp_path, paths, monkeypatch):
+    """Windows timers can return the same microsecond for consecutive backups (seen on AppVeyor)."""
+    from datetime import datetime as real_datetime
+
+    class FrozenDatetime(real_datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return real_datetime(2026, 11, 30, 18, 20, 59, 485730)
+
+    db, _ = paths
+    fill(db, 3)
+    monkeypatch.setattr(cache_db, "datetime", FrozenDatetime)
+    monkeypatch.setattr(cache_db.time, "time", lambda: 1_800_000_000.0)
+    backups = tmp_path / "backups"
+    created = [backup_database(db, backups, max_keep=3) for _ in range(5)]
+    assert len(set(created)) == 5
+    kept = list_backups(backups)
+    assert kept == created[-3:]
+    assert [p.stat().st_mtime for p in kept] == sorted({p.stat().st_mtime for p in kept})

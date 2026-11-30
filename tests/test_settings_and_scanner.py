@@ -31,6 +31,7 @@ def test_from_dict_coerces_ignores_unknown_and_clamps_enums():
 
 def test_new_defaults():
     s = AppSettings()
+    assert s.fixed_k == 10
     assert s.decode_workers == 2 and s.db_collision_policy == "disambiguate_size"
     assert s.show_tray_icon and s.show_log and s.sample_duration_sec == 180
     assert ".alac" not in STANDARD_EXTENSIONS and ".m4b" not in s.enabled_extensions
@@ -151,3 +152,11 @@ def test_scan_validates_inputs(tmp_path):
         scan_audio_files(tmp_path / "missing", {".mp3"})
     with pytest.raises(ValueError):
         scan_audio_files(tmp_path, set())
+
+
+def test_cluster_prefix_rejects_characters_not_allowed_in_folder_names():
+    from audio_similarity_grouper.settings import strip_invalid_folder_name_chars
+    for bad in ("Cluster*", "A:B", 'Q"', "a/b", "a\\b", "x|y", "why?", "<x>", "tab\there"):
+        assert any("prefix" in e for e in AppSettings(cluster_prefix=bad).validate()), bad
+    assert not any("prefix" in e for e in AppSettings(cluster_prefix="Grupo_ñ #1 (Rock) - ").validate())
+    assert strip_invalid_folder_name_chars('Cl*u:s"t<e>r/\\|?_\x01') == "Cluster_"

@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import sqlite3
 import time
 from dataclasses import dataclass, field
@@ -470,7 +471,15 @@ def backup_database(
     stamp = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
     suffix = f"_{tag}" if tag else ""
     target = backup_dir / f"{BACKUP_PREFIX}{stamp}{suffix}.db"
+    # The clock can return the same microsecond for consecutive backups (coarse timer resolution on Windows):
+    # never overwrite an existing backup, and never reuse the name of one that rotation already deleted.
+    same_tick = [p.name for p in backup_dir.glob(f"{BACKUP_PREFIX}{stamp}*")]
+    if same_tick:
+        numbers = [int(m.group(1)) for m in (re.match(rf"{re.escape(BACKUP_PREFIX + stamp)}-(\d+)", n)
+                                             for n in same_tick) if m]
+        target = backup_dir / f"{BACKUP_PREFIX}{stamp}-{max(numbers, default=1) + 1:03d}{suffix}.db"
     tmp = target.with_suffix(".db.partial")
+    newest = max((p.stat().st_mtime for p in list_backups(backup_dir)), default=0.0)
 
     own_conn = source_conn is None
     src = source_conn or sqlite3.connect(str(db_path))
@@ -484,8 +493,9 @@ def backup_database(
         if own_conn:
             src.close()
     os.replace(tmp, target)
-    # Guarantee strictly increasing mtimes for deterministic rotation ordering.
-    now = time.time()
+    # Guarantee strictly increasing mtimes for deterministic rotation ordering, even when the clock did not
+    # advance since the previous backup.
+    now = max(time.time(), newest + 0.01)
     os.utime(target, (now, now))
     rotate_backups(backup_dir, max_keep)
     return target

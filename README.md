@@ -46,7 +46,7 @@ yamnet
     <a href="https://sonarcloud.io/summary/new_code?id=ElektroStudios_Audio-Similarity-Grouper"><img src="https://sonarcloud.io/api/project_badges/measure?project=ElektroStudios_Audio-Similarity-Grouper&metric=alert_status" alt="SonarCloud Quality Gate"></a>
     <a href="https://github.com/ElektroStudios/Audio-Similarity-Grouper/releases/latest"><img src="https://img.shields.io/github/v/release/ElektroStudios/Audio-Similarity-Grouper" alt="Latest Release"></a>
     <a href="https://www.python.org/"><img src="https://img.shields.io/badge/language-Python-3776AB.svg?logo=python&logoColor=white" alt="Language"></a>
-    <a href="https://learn.microsoft.com/en-us/windows/apps/"><img src="https://img.shields.io/badge/platform-Windows-lightgray.svg" alt="Platform"></a>
+    <a href="https://learn.microsoft.com/en-us/windows/apps/"><img src="https://img.shields.io/badge/platform-Windows%20%7C%20Linux-lightgray.svg" alt="Platform"></a>
     <a href="LICENSE"><img src="https://img.shields.io/github/license/ElektroStudios/Audio-Similarity-Grouper" alt="License"></a>
   <br>
     <a href="https://github.com/ElektroStudios/Audio-Similarity-Grouper/archive/HEAD.zip"><img src="https://img.shields.io/github/repo-size/ElektroStudios/Audio-Similarity-Grouper" alt="Repo size"></a>
@@ -64,7 +64,7 @@ yamnet
 
 ## 👋 Introduction
 
-**Audio Similarity Grouper** is a desktop application for Windows that listens to every audio file in a folder and sorts the collection into numbered folders (or M3U8 playlists) of files that **sound alike**.
+**Audio Similarity Grouper** is a desktop application for Windows (it also runs from source on Linux) that listens to every audio file in a folder and sorts the collection into numbered folders (or M3U8 playlists) of files that **sound alike**.
 
 Each file is turned into a 1,024-number acoustic fingerprint by **YAMNet**, a neural network published by Google and trained on millions of audio clips. The fingerprints are then grouped with **K-Means** clustering. You choose the number of folders, or let the application evaluate a range of candidates and recommend the best one (**Auto-K**).
 
@@ -155,6 +155,7 @@ Sorting thousands of files by hand is not realistic, and sorting them by tags on
 ## 📝 Requirements
 
 - Microsoft Windows 10 or 11, 64-bit.
+- Linux: run from source with Python 3.10 or newer (see Building from source). The Windows-only integrations are not available.
 - About 1.20 GB of free memory during the analysis with the default settings.
 - **Optional:** [FFmpeg](https://ffmpeg.org/download.html) (`ffmpeg.exe` on the `PATH`, or selected in the **Settings** tab) to analyze M4A, AAC, WMA, APE, WavPack, Musepack, TTA, AC3, MP2, MKA and M4B files.
 

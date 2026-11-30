@@ -1,58 +1,60 @@
-﻿<!-- Common Project Tags:
-command-line 
-console-applications 
-desktop-app 
-desktop-application 
-dotnet 
-dotnet-core 
-netcore 
-netframework 
-netframework48 
-tool 
-tools 
-vbnet 
-visualstudio 
-windows 
-windows-app 
-windows-application 
-windows-applications 
-windows-forms 
-winforms 
+<!-- Common Project Tags:
+audio
+audio-analysis
+clustering
+desktop-app
+desktop-application
+k-means
+machine-learning
+music
+music-library
+music-organizer
+onnx
+onnxruntime
+pyside6
+python
+qt6
+tool
+tools
+windows
+windows-app
+windows-application
+yamnet
  -->
 
 <div align="center">
   <img src="/Images/App.ico" width="100" alt="Logo">
   
-  <h1>PROJECT NAME</h1>
+  <h1>Audio Similarity Grouper</h1>
 
-### PROJECT DESCRIPTION
+### Organizes your audio collection into folders of files that sound alike, using a neural network instead of tags.
 
 </div>
 
 ------------------
 
 <p align="center">
-    <a href="https://github.com/ElektroStudios/PROJECT_NAME/network/members"><img src="https://img.shields.io/github/forks/ElektroStudios/PROJECT_NAME.svg?style=social&logo=data%3Aimage%2Fsvg%2Bxml%3Bbase64%2CPHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciPjwvc3ZnPg%3D%3D&label=%F0%9F%8D%B4%20Forks" alt="Forks"></a>&nbsp;
-    <a href="https://github.com/ElektroStudios/PROJECT_NAME/graphs/contributors"><img src="https://img.shields.io/github/contributors/ElektroStudios/PROJECT_NAME.svg?style=social&logo=data%3Aimage%2Fsvg%2Bxml%3Bbase64%2CPHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciPjwvc3ZnPg%3D%3D&label=%F0%9F%91%A5%20Contributors" alt="Contributors"></a>&nbsp;
+    <a href="https://github.com/ElektroStudios/Audio-Similarity-Grouper/network/members"><img src="https://img.shields.io/github/forks/ElektroStudios/Audio-Similarity-Grouper.svg?style=social&logo=data%3Aimage%2Fsvg%2Bxml%3Bbase64%2CPHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciPjwvc3ZnPg%3D%3D&label=%F0%9F%8D%B4%20Forks" alt="Forks"></a>&nbsp;
+    <a href="https://github.com/ElektroStudios/Audio-Similarity-Grouper/graphs/contributors"><img src="https://img.shields.io/github/contributors/ElektroStudios/Audio-Similarity-Grouper.svg?style=social&logo=data%3Aimage%2Fsvg%2Bxml%3Bbase64%2CPHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciPjwvc3ZnPg%3D%3D&label=%F0%9F%91%A5%20Contributors" alt="Contributors"></a>&nbsp;
     <a href="https://github.com/ElektroStudios"><img src="https://img.shields.io/github/followers/ElektroStudios.svg?style=social&logo=data%3Aimage%2Fsvg%2Bxml%3Bbase64%2CPHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciPjwvc3ZnPg%3D%3D&label=%F0%9F%91%A4%20Followers" alt="Followers"></a>&nbsp;
-    <a href="https://github.com/ElektroStudios/PROJECT_NAME/watchers"><img src="https://img.shields.io/github/watchers/ElektroStudios/PROJECT_NAME.svg?style=social&logo=data%3Aimage%2Fsvg%2Bxml%3Bbase64%2CPHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciPjwvc3ZnPg%3D%3D&label=%F0%9F%91%80%20Watchers" alt="Watchers"></a>
+    <a href="https://github.com/ElektroStudios/Audio-Similarity-Grouper/watchers"><img src="https://img.shields.io/github/watchers/ElektroStudios/Audio-Similarity-Grouper.svg?style=social&logo=data%3Aimage%2Fsvg%2Bxml%3Bbase64%2CPHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciPjwvc3ZnPg%3D%3D&label=%F0%9F%91%80%20Watchers" alt="Watchers"></a>
     <a href="https://github.com/sponsors/ElektroStudios"><img src="https://img.shields.io/github/sponsors/ElektroStudios.svg?style=social&logo=data%3Aimage%2Fsvg%2Bxml%3Bbase64%2CPHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciPjwvc3ZnPg%3D%3D&label=%F0%9F%92%96%20Sponsors" alt="Sponsors"></a>&nbsp;
-    <a href="https://github.com/ElektroStudios/PROJECT_NAME/stargazers"><img src="https://img.shields.io/github/stars/ElektroStudios/PROJECT_NAME.svg?style=social&logo=data%3Aimage%2Fsvg%2Bxml%3Bbase64%2CPHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciPjwvc3ZnPg%3D%3D&label=%E2%AD%90%20Stars" alt="Stars"></a>
+    <a href="https://github.com/ElektroStudios/Audio-Similarity-Grouper/stargazers"><img src="https://img.shields.io/github/stars/ElektroStudios/Audio-Similarity-Grouper.svg?style=social&logo=data%3Aimage%2Fsvg%2Bxml%3Bbase64%2CPHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciPjwvc3ZnPg%3D%3D&label=%E2%AD%90%20Stars" alt="Stars"></a>
   <br>
   <br>
-    <a href="https://ci.appveyor.com/project/ElektroStudios/PROJECT_NAME"><img src="https://ci.appveyor.com/api/projects/status/github/ElektroStudios/PROJECT_NAME?svg=true" alt="AppVeyor CI"></a>
-    <a href="https://sonarcloud.io/summary/new_code?id=ElektroStudios_PROJECT_NAME"><img src="https://sonarcloud.io/api/project_badges/measure?project=ElektroStudios_PROJECT_NAME&metric=alert_status" alt="SonarCloud Quality Gate"></a>
-    <a href="https://github.com/ElektroStudios/PROJECT_NAME/releases/latest"><img src="https://img.shields.io/github/v/release/ElektroStudios/PROJECT_NAME" alt="Latest Release"></a>
-    <a href="https://learn.microsoft.com/en-us/dotnet/visual-basic/"><img src="https://img.shields.io/badge/language-VB.NET-purple.svg?logo=visualbasic" alt="Language"></a>
+    <a href="https://ci.appveyor.com/project/ElektroStudios/Audio-Similarity-Grouper"><img src="https://ci.appveyor.com/api/projects/status/github/ElektroStudios/Audio-Similarity-Grouper?svg=true" alt="AppVeyor CI"></a>
+    <a href="https://sonarcloud.io/summary/new_code?id=ElektroStudios_Audio-Similarity-Grouper"><img src="https://sonarcloud.io/api/project_badges/measure?project=ElektroStudios_Audio-Similarity-Grouper&metric=alert_status" alt="SonarCloud Quality Gate"></a>
+    <a href="https://github.com/ElektroStudios/Audio-Similarity-Grouper/releases/latest"><img src="https://img.shields.io/github/v/release/ElektroStudios/Audio-Similarity-Grouper" alt="Latest Release"></a>
+    <a href="https://www.python.org/"><img src="https://img.shields.io/badge/language-Python-3776AB.svg?logo=python&logoColor=white" alt="Language"></a>
     <a href="https://learn.microsoft.com/en-us/windows/apps/"><img src="https://img.shields.io/badge/platform-Windows-lightgray.svg" alt="Platform"></a>
-    <a href="LICENSE"><img src="https://img.shields.io/github/license/ElektroStudios/PROJECT_NAME" alt="License"></a>
+    <a href="LICENSE"><img src="https://img.shields.io/github/license/ElektroStudios/Audio-Similarity-Grouper" alt="License"></a>
   <br>
-    <a href="https://github.com/ElektroStudios/PROJECT_NAME/archive/HEAD.zip"><img src="https://img.shields.io/github/repo-size/ElektroStudios/PROJECT_NAME" alt="Repo size"></a>
-    <a href="https://somsubhra.github.io/github-release-stats/?username=ElektroStudios&repository=PROJECT_NAME"><img src="https://img.shields.io/github/downloads/ElektroStudios/PROJECT_NAME/total.svg?label=total%20downloads" alt="Total Downloads"></a>
-    <a href="https://github.com/ElektroStudios/PROJECT_NAME/commits"><img src="https://img.shields.io/github/last-commit/ElektroStudios/PROJECT_NAME" alt="Last commit"></a>
-    <a href="https://github.com/ElektroStudios/PROJECT_NAME/pulls"><img src="https://img.shields.io/github/issues-pr/ElektroStudios/PROJECT_NAME" alt="Pull Requests"></a>
-    <a href="https://github.com/ElektroStudios/PROJECT_NAME/issues?q=is%3Aissue+is%3Aopen"><img src="https://img.shields.io/github/issues/ElektroStudios/PROJECT_NAME?color=blue" alt="Open Issues"></a><a href="https://github.com/ElektroStudios/PROJECT_NAME/issues?q=is%3Aissue+is%3Aclosed"><img src="https://img.shields.io/github/issues-closed/ElektroStudios/PROJECT_NAME?label=&color=28a745" alt="Closed Issues"></a>
-    <a href="https://github.com/ElektroStudios/PROJECT_NAME/pulse"><img src="https://img.shields.io/badge/maintained-yes-green.svg" alt="Maintenance"></a>
+    <a href="https://github.com/ElektroStudios/Audio-Similarity-Grouper/archive/HEAD.zip"><img src="https://img.shields.io/github/repo-size/ElektroStudios/Audio-Similarity-Grouper" alt="Repo size"></a>
+    <a href="https://somsubhra.github.io/github-release-stats/?username=ElektroStudios&repository=Audio-Similarity-Grouper"><img src="https://img.shields.io/github/downloads/ElektroStudios/Audio-Similarity-Grouper/total.svg?label=total%20downloads" alt="Total Downloads"></a>
+    <a href="https://github.com/ElektroStudios/Audio-Similarity-Grouper/commits"><img src="https://img.shields.io/github/last-commit/ElektroStudios/Audio-Similarity-Grouper" alt="Last commit"></a>
+    <a href="https://github.com/ElektroStudios/Audio-Similarity-Grouper/pulls"><img src="https://img.shields.io/github/issues-pr/ElektroStudios/Audio-Similarity-Grouper" alt="Pull Requests"></a>
+    <a href="https://github.com/ElektroStudios/Audio-Similarity-Grouper/issues?q=is%3Aissue+is%3Aopen"><img src="https://img.shields.io/github/issues/ElektroStudios/Audio-Similarity-Grouper?color=blue" alt="Open Issues"></a><a href="https://github.com/ElektroStudios/Audio-Similarity-Grouper/issues?q=is%3Aissue+is%3Aclosed"><img src="https://img.shields.io/github/issues-closed/ElektroStudios/Audio-Similarity-Grouper?label=&color=28a745" alt="Closed Issues"></a>
+    <a href="https://github.com/ElektroStudios/Audio-Similarity-Grouper/pulse"><img src="https://img.shields.io/badge/maintained-yes-green.svg" alt="Maintenance"></a>
   <br>
   <br>
     <a href="https://en.wikipedia.org/wiki/Spanish_Empire"><img src="https://img.shields.io/badge/Made_in-Spain_%F0%9F%87%AA%F0%9F%87%B8-AA151B?style=flat" alt="Made in Spain"></a>
@@ -62,46 +64,134 @@ winforms
 
 ## 👋 Introduction
 
-INTRODUCTION TEXT
+**Audio Similarity Grouper** is a desktop application for Windows that listens to every audio file in a folder and sorts the collection into numbered folders (or M3U8 playlists) of files that **sound alike**.
+
+Each file is turned into a 1,024-number acoustic fingerprint by **YAMNet**, a neural network published by Google and trained on millions of audio clips. The fingerprints are then grouped with **K-Means** clustering. You choose the number of folders, or let the application evaluate a range of candidates and recommend the best one (**Auto-K**).
+
+Fingerprints are stored in a resumable **SQLite** database, so analysis can be stopped and resumed at any time, and grouping the same library again in a different number of folders takes seconds instead of hours.
 
 ## 💡 Motivation
 
-MOTIVATION TEXT
+Large music collections tend to end up as one huge folder: downloads, rips and compilations from many sources, with genre tags that are missing, wrong, or so broad that they are useless ("Rock", "Other", "Unknown").
+
+Sorting thousands of files by hand is not realistic, and sorting them by tags only moves the problem somewhere else. This project started as a command-line script that let the audio itself decide, and grew into a full application with a resumable database, previews, safety checks and a proper user interface.
 
 ##### ⚡ The Real Question
-###### REAL QUESTION TEXT
+###### What if your music sorted itself by how it actually sounds, instead of by what its tags claim?
 
 ## 🖼️ Screenshots
 
 ![screenshot](/Images/screenshot.png)
+
+![screenshot](/Images/screenshot_light.png)
 
 ## 🎦 Videos
 
 <!-- Download a recorded video by clicking [here](/Video/video.mp4) -->
 
 <!-- See a recorded video by clicking on the following button:
-[![PROJECT_NAME DEMO VIDEO](Images/demo_video.jpg)](https://www.youtube.com/watch?v=XXXXXXXXX)  -->
+[![Audio-Similarity-Grouper DEMO VIDEO](Images/demo_video.jpg)](https://www.youtube.com/watch?v=XXXXXXXXX)  -->
 
 ## 🤖 Features
 
-FEATURES TEXT
+### Analysis
+
+- Acoustic fingerprints computed by Google's **YAMNet** neural network (1,024 dimensions per file).
+- Works **offline**: the model ships with the application, nothing is downloaded when it runs.
+- Runs on **ONNX Runtime**: no TensorFlow needed to run the application. The ONNX model is converted from the official TensorFlow model at build time and verified against it.
+- Native decoding of **MP3, FLAC, WAV, OGG, Opus, AIFF, CAF, W64 and AU**. With FFmpeg, also **M4A, AAC, WMA, APE, WavPack, Musepack, TTA, AC3, MP2, MKA and M4B**.
+- Silence trimming, a centered sample of configurable length, and optional loudness normalization (ReplayGain-style gated RMS). These are applied to the in-memory copy used for the analysis: **your audio files are never modified**.
+- Parallel decoding, with **Pause, Resume and Cancel** at any moment.
+- **Resumable**: every fingerprint is saved to the database as it is computed. Stop today, continue tomorrow; only new files are analyzed.
+- Live memory meter, plus the peak memory of every task written to the activity log.
+
+### Grouping
+
+- **K-Means** clustering into a fixed number of folders, or **Auto-K**: evaluates a configurable range of folder counts (minimum, maximum, step) and ranks them by Silhouette score and the Elbow method. A faster approximate mode (Mini-Batch K-Means) and a slower, more reliable mode (full K-Means) are available.
+- **Preview (dry run)** and a **Cluster Explorer** to inspect which files landed in each folder before anything is written to disk.
+- Output as **copied** files, **moved** files or **M3U8 playlists**.
+- Policies for existing output folders: create a renamed folder (`Clusters_K12 (1)`), skip existing files or overwrite them.
+- Audio files are **never renamed**. Copies are written atomically: a cancelled copy never leaves half-written files behind.
+
+### Database
+
+- Selectable **file identification key**: file content hash (**SHA-256** by default; also **CRC-32, MD5, SHA-1, SHA-512, BLAKE2b, BLAKE3 and XXH3-128**), which survives renames and moves and lets identical copies share one fingerprint; or file name without extension (the original script's key), file name with extension, or full path. The hashes are the standard ones (the same values as any checksum tool) and are remembered, so only new or modified files are read again. Changing the key converts the existing fingerprints, without analyzing anything again.
+- Policies for different files that share the same name-based key (by default, disambiguated by file size), so no fingerprint is ever silently overwritten.
+- Automatic and manual **backups** (every hour and after every 1,000 analyzed files by default, keeping the 2 newest), restore, integrity verification, compaction and pruning of files that no longer exist.
+- Grouping and Auto-K only use the files of the selected input folder, even when the database also holds other folders.
+- Settings that affect the fingerprints are checked before every task, so fingerprints computed with different settings are never mixed.
+- Fully compatible with the database of the original `group_music_by_acoustic_similarity.py` script.
+
+### Interface
+
+- Dark and light themes, including the Windows title bar.
+- Progress on the **Windows taskbar button** (green, yellow when paused, red on errors) and an optional **system tray** icon.
+- Activity log with filters and export, a **Problem Files** report (silent, undecodable or colliding files) and CSV export of the results.
+- **Relative paths** (for example `.\..\cache.db`, resolved against the application folder) and environment variables (`%USERPROFILE%`) in every path field.
+- **Long paths**: folders and files beyond Windows' 260-character limit are scanned, analyzed and copied, without changing any Windows setting.
+- Drag and drop of folders, recent folders and keyboard shortcuts for the menu commands.
+- Prevents the computer from sleeping during long tasks, and can play a sound, open the output folder, sleep or shut down the computer when finished (with a cancellable countdown).
+- **Safe shutdown**: closing the window during a task (or pressing `Ctrl+C` when it runs from a console) stops the task cleanly and saves all progress first. The folders in use cannot be deleted from Explorer by accident while a task runs.
 
 ## ⚠️ Limitations
 
-LIMITATIONS TEXT
+- YAMNet was trained to recognize **sound events** (instruments, voices, textures, environments), not musical genres. Files are grouped by how they sound (instrumentation, timbre, energy, vocals...), which often, but not always, matches what people would call a genre. Folders are numbered (`Cluster_01`, `Cluster_02`...), not named.
+- Analysis runs on the **CPU**. The first analysis of a large library takes a while (the speed depends on the processor, the disk and the settings); later runs only analyze new files.
+- With a content-hash identification key (the default), every file is read once to compute its hash; with a name-based key (faster to scan), a **renamed file** counts as a new file and is analyzed again.
+- Changing the analysis settings (sample duration, silence threshold, loudness normalization or model) makes the stored fingerprints incompatible, so the database must be reset and the files analyzed again. The application asks before doing it and makes a backup first.
+- K-Means places every file in exactly one folder and favors compact groups of similar size. Auto-K's recommendation is a statistical estimate, not a verdict: listen to the result and adjust the number of folders if needed.
+- DRM-protected files cannot be decoded. The formats marked as "requires FFmpeg" need `ffmpeg.exe`.
+- The Windows integration (title bar theme, taskbar progress, folder locks, sleep prevention) is only available on Windows. The application also runs from source on Linux, without those features.
 
 ## 📝 Requirements
 
-- Microsoft Windows OS.
+- Microsoft Windows 10 or 11, 64-bit.
+- About 1 GB of free memory during the analysis with the default settings.
+- **Optional:** [FFmpeg](https://ffmpeg.org/download.html) (`ffmpeg.exe` on the `PATH`, or selected in the **Settings** tab) to analyze M4A, AAC, WMA, APE, WavPack, Musepack, TTA, AC3, MP2, MKA and M4B files.
+
+To build from source: Python 3.10 to 3.13, 64-bit (3.11 or 3.12 recommended). The first build downloads the YAMNet model from Kaggle and needs TensorFlow, at build time only.
 
 ## 🚀 Getting Started
 
-1. Navigate to the **[Releases page](https://github.com/ElektroStudios/PROJECT_NAME/releases/latest)**.
+1. Navigate to the **[Releases page](https://github.com/ElektroStudios/Audio-Similarity-Grouper/releases/latest)**.
 2. Download the latest `.zip` archive or the `.exe` setup installer, depending on your preference.
 3. If you downloaded the `.zip` archive, extract its contents to your preferred directory.
    <br> 
    If you downloaded the `.exe` file, run it and follow the installation wizard.
 4. Run the executable file to launch the application.
+
+A typical first session:
+
+1. **Main** tab: select the input folder with your music and an output folder.
+2. Choose a **fixed number of folders**, or **Automatic (Auto-K)** to let the application find the best number within a range.
+3. Click **All-in-One** (analyze, then group), or run **Analyze Files** first and **Group Files** later.
+
+### 🛠️ Building from source
+
+```bat
+python build.py
+```
+
+`build.py` installs only the missing dependencies, converts YAMNet to ONNX the first time (and verifies the conversion against TensorFlow), runs the test suite, compiles the application with PyInstaller without bundling TensorFlow, and finally runs the built executable in a headless self-test mode (`AudioSimilarityGrouper.exe --self-test report.json`). The application ends up in `dist\AudioSimilarityGrouper\`.
+
+To run from source instead:
+
+```bat
+pip install -r requirements.txt
+python tools\convert_yamnet_to_onnx.py --output assets\yamnet.onnx
+python main.py
+```
+
+(The conversion needs `tensorflow`, `kagglehub`, `tf2onnx` and `onnx`, listed in `requirements-dev.txt`. Without `assets\yamnet.onnx`, the application falls back to TensorFlow if it is installed.)
+
+### 🧪 Running the tests
+
+```bat
+pip install -r requirements-dev.txt
+python -m pytest
+```
+
+The decoder and the silence trimming are verified **bit for bit** against `librosa` 0.11, the reference used by the original script, across 15 audio formats. librosa is only needed by the tests: the application does not use it.
 
 ## 🔄 Change Log
 
@@ -113,11 +203,25 @@ Explore the complete list of changes, bug fixes, and improvements across differe
 
 This work relies on the following technologies, libraries or resources: 
 
- - [.NET Framework](https://dotnet.microsoft.com/en-us/download/dotnet-framework)
+ - [YAMNet](https://www.kaggle.com/models/google/yamnet) by Google (Apache License 2.0)
+ - [ONNX Runtime](https://onnxruntime.ai/)
+ - [TensorFlow](https://www.tensorflow.org/), [KaggleHub](https://github.com/Kaggle/kagglehub) and [tf2onnx](https://github.com/onnx/tensorflow-onnx) (model conversion, build time only)
+ - [Qt 6](https://www.qt.io/) through [PySide6](https://doc.qt.io/qtforpython-6/)
+ - [NumPy](https://numpy.org/)
+ - [scikit-learn](https://scikit-learn.org/) and [SciPy](https://scipy.org/)
+ - [python-soundfile](https://github.com/bastibe/python-soundfile) / [libsndfile](https://libsndfile.github.io/libsndfile/)
+ - [python-soxr](https://github.com/dofuuz/python-soxr) / [libsoxr](https://sourceforge.net/projects/soxr/)
+ - [FFmpeg](https://ffmpeg.org/)
+ - [SQLite](https://www.sqlite.org/)
+ - [BLAKE3](https://github.com/oconnor663/blake3-py) and [xxHash](https://github.com/ifduyue/python-xxhash) (file content hashes)
+ - [librosa](https://librosa.org/) (reference implementation for the tests)
+ - [PyInstaller](https://pyinstaller.org/), [pytest](https://pytest.org/) and [pytest-qt](https://github.com/pytest-dev/pytest-qt)
+
+Co-authored with [Claude Opus 5.5](https://www.anthropic.com/claude) by [Anthropic](https://www.anthropic.com/).
 
 ## 💪 Contributing
 
-Your contribution is highly appreciated!. If you have any ideas, suggestions, or encounter issues, feel free to open an issue by clicking [here](https://github.com/ElektroStudios/PROJECT_NAME/issues/new/choose). 
+Your contribution is highly appreciated!. If you have any ideas, suggestions, or encounter issues, feel free to open an issue by clicking [here](https://github.com/ElektroStudios/Audio-Similarity-Grouper/issues/new/choose). 
 
 Your input helps make this Work better for everyone. Thank you for your support! 🚀
 

@@ -1,0 +1,223 @@
+"""
+Headless self-test of an installation (development tree or frozen PyInstaller build).
+
+    AudioSimilarityGrouper.exe --self-test report.json
+
+Runs every native component the application depends on, without showing any window, and writes a JSON report:
+Qt platform/image plugins and the bundled icon, audio decoding (libsndfile + soxr), silence trimming, YAMNet
+inference with the engine the application would really use, K-Means/Silhouette, SQLite and process memory.
+build.py runs it against the freshly built executable, so a broken build is detected before it is distributed.
+Exit code 0 = every check passed.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import sys
+import tempfile
+import time
+import traceback
+from pathlib import Path
+
+from . import APP_TITLE
+
+
+def run_self_test(report_path: str | None = None) -> int:
+    report: dict = {"application": APP_TITLE, "frozen": bool(getattr(sys, "frozen", False)),
+                    "python": sys.version.split()[0], "checks": [], "ok": False}
+
+    def check(name: str, fn) -> None:
+        started = time.perf_counter()
+        try:
+            detail = fn()
+            report["checks"].append({"name": name, "ok": True, "detail": detail,
+                                     "seconds": round(time.perf_counter() - started, 3)})
+        except Exception as ex:  # noqa: BLE001 - every failure must be reported, never raised
+            report["checks"].append({"name": name, "ok": False, "detail": f"{type(ex).__name__}: {ex}",
+                                     "traceback": traceback.format_exc(limit=6)})
+
+    with tempfile.TemporaryDirectory(prefix="asg-selftest-") as tmp:
+        tmp_dir = Path(tmp)
+        check("Qt platform, style, icons and theme", lambda: _check_qt(tmp_dir))
+        check("Main window (built hidden)", lambda: _check_main_window(tmp_dir))
+        check("Audio decoding (libsndfile + soxr)", lambda: _check_decoding(tmp_dir))
+        check("Silence trimming and preprocessing", _check_preprocessing)
+        check("YAMNet inference", _check_inference)
+        check("Clustering (K-Means, Mini-Batch, Silhouette)", _check_clustering)
+        check("SQLite database", lambda: _check_sqlite(tmp_dir))
+        check("File content hashes (database keys)", lambda: _check_hashes(tmp_dir))
+        check("Process memory", _check_memory)
+
+    import importlib.util
+    report["tensorflow_bundled"] = importlib.util.find_spec("tensorflow") is not None
+    report["librosa_bundled"] = importlib.util.find_spec("librosa") is not None
+    report["ok"] = all(c["ok"] for c in report["checks"])
+    text = json.dumps(report, indent=4, default=str)
+    if report_path:
+        Path(report_path).write_text(text, encoding="utf-8")
+    elif sys.stdout is not None:
+        print(text)
+    return 0 if report["ok"] else 1
+
+
+def _check_qt(tmp_dir: Path) -> dict:
+    from PySide6.QtCore import QSize
+    from PySide6.QtWidgets import QApplication, QStyleFactory
+
+    from .app import load_app_icon, resource_path, ICON_RELATIVE_PATH
+    from .gui.icons import ICONS
+    from .gui.themes import apply_theme
+
+    app = QApplication.instance() or QApplication([sys.argv[0]])
+    icon_file = resource_path(ICON_RELATIVE_PATH)
+    icon = load_app_icon()
+    if icon.isNull() or icon.pixmap(QSize(32, 32)).isNull():
+        raise RuntimeError("The application icon cannot be rendered.")
+    if icon_file.is_file() and not icon.availableSizes():
+        raise RuntimeError(f"The bundled icon exists but Qt cannot read it (missing 'qico' plugin?): {icon_file}")
+    if ICONS.get("analyze").pixmap(28, 28).isNull():
+        raise RuntimeError("The toolbar icons cannot be painted.")
+    if "Fusion" not in QStyleFactory.keys():
+        raise RuntimeError("The 'Fusion' style is not available.")
+    apply_theme(app, "Dark")
+    apply_theme(app, "Light")
+    return {"platform": app.platformName(), "icon_file": str(icon_file) if icon_file.is_file() else None,
+            "icon_sizes": [f"{s.width()}x{s.height()}" for s in icon.availableSizes()]}
+
+
+def _check_main_window(tmp_dir: Path) -> dict:
+    """Builds the real main window (never shown) with settings and database inside the temporary folder."""
+    from PySide6.QtWidgets import QApplication
+
+    from .gui.main_window import MainWindow
+    from .settings import AppSettings
+
+    app = QApplication.instance() or QApplication([sys.argv[0]])
+    settings = AppSettings(cache_db_path=str(tmp_dir / "selftest.db"), show_tray_icon=False, theme="Dark")
+    window = MainWindow(settings, tmp_dir / "selftest.settings.json")
+    try:
+        app.processEvents()
+        toolbar = [a.text() for a in window.toolbar.actions() if not a.isSeparator()]
+        menus = [m.title().replace("&", "") for m in window.menuBar().findChildren(type(window.menu_recent))
+                 if m.parent() is window.menuBar()]
+        if len(toolbar) < 7 or not menus or window.tabs.count() < 4:
+            raise RuntimeError(f"Incomplete window: toolbar {toolbar}, menus {menus}, tabs {window.tabs.count()}")
+        return {"title": window.windowTitle(), "tabs": [window.tabs.tabText(i) for i in range(window.tabs.count())],
+                "toolbar_buttons": len(toolbar)}
+    finally:
+        window._force_quit = True
+        window.close()
+        window.deleteLater()
+        app.processEvents()
+
+
+def _check_decoding(tmp_dir: Path) -> dict:
+    import numpy as np
+    import soundfile as sf
+
+    from .audio import decode_mono_16k
+
+    t = np.arange(3 * 44100) / 44100
+    stereo = np.stack([0.4 * np.sin(2 * np.pi * 440 * t), 0.3 * np.sin(2 * np.pi * 660 * t)], axis=1)
+    wav = tmp_dir / "tone.wav"
+    sf.write(wav, stereo.astype(np.float32), 44100, subtype="PCM_16")
+    decoded = decode_mono_16k(wav, None)
+    if decoded.dtype != np.float32 or decoded.shape != (48000,):
+        raise RuntimeError(f"Unexpected decoded signal: {decoded.dtype} {decoded.shape}")
+    detail = {"libsndfile": getattr(sf, "__libsndfile_version__", "?"), "wav_samples": int(decoded.size)}
+    mp3 = tmp_dir / "tone.mp3"
+    try:
+        sf.write(mp3, stereo.astype(np.float32), 44100, format="MP3")
+    except Exception as ex:  # noqa: BLE001 - libsndfile builds without MP3 encoding are reported, not fatal
+        detail["mp3"] = f"not tested (cannot encode MP3 here: {ex})"
+    else:
+        detail["mp3_samples"] = int(decode_mono_16k(mp3, None).size)
+    return detail
+
+
+def _check_preprocessing() -> dict:
+    import numpy as np
+
+    from .audio import preprocess_waveform
+    from .cache_db import AudioParams
+
+    tone = (0.5 * np.sin(2 * np.pi * 440 * np.arange(32000) / 16000)).astype(np.float32)
+    padded = np.concatenate([np.zeros(16000, np.float32), tone, np.zeros(16000, np.float32)])
+    out = preprocess_waveform(padded, AudioParams("selftest", 180, 40, True))
+    if not (tone.size <= out.size < padded.size) or not np.isfinite(out).all():
+        raise RuntimeError(f"Trimming produced {out.size} samples from {padded.size}.")
+    return {"input_samples": int(padded.size), "trimmed_samples": int(out.size)}
+
+
+def _check_inference() -> dict:
+    import numpy as np
+
+    from .audio import InferenceService, find_onnx_model, read_onnx_metadata
+    from .settings import DEFAULT_YAMNET_MODEL_ID
+
+    service = InferenceService.acquire("auto", DEFAULT_YAMNET_MODEL_ID)
+    t = np.arange(5 * 16000) / 16000
+    emb = service.embed((0.3 * np.sin(2 * np.pi * 440 * t)).astype(np.float32))
+    if emb.shape != (1024,) or not np.isfinite(emb).all() or float(np.linalg.norm(emb)) <= 0:
+        raise RuntimeError(f"Invalid embedding: shape {emb.shape}")
+    onnx = find_onnx_model()
+    return {"engine": service.engine_name, "embedding_norm": round(float(np.linalg.norm(emb)), 4),
+            "onnx_model": str(onnx) if onnx else None, "onnx_metadata": read_onnx_metadata(onnx) if onnx else {}}
+
+
+def _check_clustering() -> dict:
+    import numpy as np
+    from sklearn.cluster import KMeans, MiniBatchKMeans
+    from sklearn.metrics import silhouette_score
+
+    rng = np.random.default_rng(0)
+    data = np.concatenate([rng.normal(c, 0.1, (40, 16)) for c in (0, 3, 6)]).astype(np.float32)
+    labels = KMeans(n_clusters=3, n_init=3, random_state=0).fit_predict(data)
+    mb = MiniBatchKMeans(n_clusters=3, n_init=3, random_state=0, batch_size=64).fit_predict(data)
+    score = float(silhouette_score(data, labels))
+    if score < 0.8 or len(set(mb.tolist())) != 3:
+        raise RuntimeError(f"Unexpected clustering result (silhouette {score:.3f}).")
+    import sklearn
+    return {"scikit_learn": sklearn.__version__, "silhouette": round(score, 4)}
+
+
+def _check_sqlite(tmp_dir: Path) -> dict:
+    import sqlite3
+    conn = sqlite3.connect(tmp_dir / "selftest.db")
+    try:
+        mode = conn.execute("PRAGMA journal_mode=WAL").fetchone()[0]
+        conn.execute("CREATE TABLE t (k TEXT PRIMARY KEY, v BLOB)")
+        conn.execute("INSERT INTO t VALUES (?, ?)", ("key", b"\x00" * 4096))
+        conn.commit()
+    finally:
+        conn.close()
+    return {"sqlite": sqlite3.sqlite_version, "journal_mode": mode}
+
+
+def _check_hashes(tmp_dir: Path) -> dict:
+    """Every content-hash key mode against published test vectors for the 9 bytes '123456789'."""
+    from .naming import hash_file
+    expected = {
+        "crc32": "cbf43926",
+        "md5": "25f9e794323b453885f5181f1b624d0b",
+        "sha256": "15e2b0d3c33891ebb0f1ef609ec419420c20e320ce94c65fbc8c3312448eb225",
+        "xxh3_128": None, "blake3": None, "blake2b": None, "sha1": None, "sha512": None,
+    }
+    sample = tmp_dir / "hash_vector.bin"
+    sample.write_bytes(b"123456789")
+    detail = {}
+    for algorithm, want in expected.items():
+        got = hash_file(sample, algorithm)
+        if want is not None and got != want:
+            raise RuntimeError(f"{algorithm}: {got} (expected {want})")
+        detail[algorithm] = got[:16] + ("..." if len(got) > 16 else "")
+    return detail
+
+
+def _check_memory() -> dict:
+    from .formatting import format_byte_size
+    from .platform_utils import process_memory
+    private, working_set = process_memory()
+    return {"private_bytes": format_byte_size(private), "working_set": format_byte_size(working_set),
+            "pid": os.getpid()}

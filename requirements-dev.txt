@@ -1,0 +1,16 @@
+-r requirements.txt
+
+# Build
+pyinstaller>=6.5
+
+# Tests. librosa is only the REFERENCE implementation the decoder and the silence trimmer are verified
+# against, bit for bit (librosa 1.x changed its decoding, hence the pin). The application does not use it.
+pytest>=8.0
+pytest-qt>=4.4
+librosa>=0.11,<0.12
+
+# YAMNet -> ONNX conversion (build time only, never bundled)
+tensorflow>=2.15
+kagglehub>=0.2
+tf2onnx>=1.16
+onnx>=1.14

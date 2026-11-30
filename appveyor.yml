@@ -1,15 +1,18 @@
-﻿# ------------------------------------------
+# ------------------------------------------
 # CUSTOMIZABLE TEMPLATE REPOSITORY VARIABLES
-# 
+#
 environment:
-  APP_DIR_NAME: "PROJECT_NAME_WITHOUT_DASHES"
-  SOLUTION_EXT: "slnx"
+  APP_DIR_NAME: "AudioSimilarityGrouper"   # build.py APP_EXE_NAME: dist\<this>\<this>.exe
+  PYTHON: "C:\\Python312-x64"              # 64-bit Python 3.12 (installed with Chocolatey if the image lacks it).
+  PYTHONUTF8: "1"
+  PIP_DISABLE_PIP_VERSION_CHECK: "1"
 # ------------------------------------------
 
 version: CI Build {Build}
 skip_commits:
   files:
   - '.github/**/*'
+  - '.claude/**/*'
   - 'Docs/**/*'
   - 'Documents/**/*'
   - 'Manual/**/*'
@@ -20,24 +23,43 @@ skip_commits:
   - '*.zip'
   - '*.yml'
 image: Visual Studio 2026
-configuration: Release
+
+# pip downloads, the KaggleHub model download and the converted ONNX model survive between builds. The ONNX
+# model is reused by build.py while its metadata matches, so TensorFlow is only installed and run when
+# tools\convert_yamnet_to_onnx.py changes (or the cache is cleared).
+cache:
+  - '%LOCALAPPDATA%\pip\Cache'
+  - '%USERPROFILE%\.cache\kagglehub -> tools\convert_yamnet_to_onnx.py'
+  - 'assets\yamnet.onnx -> tools\convert_yamnet_to_onnx.py'
+  - 'assets\yamnet.onnx.json -> tools\convert_yamnet_to_onnx.py'
+
 install:
+  - ps: |
+      if (-not (Test-Path "$env:PYTHON\python.exe")) {
+          choco install python312 --no-progress -y --params "/InstallDir:$env:PYTHON"
+      }
+      & "$env:PYTHON\python.exe" --version
   - >-
-    choco install chocolatey-dotnetfx.extension --no-progress -y
+    "%PYTHON%\python.exe" -m pip install --upgrade pip
+
+# build.py does everything: installs the missing packages, converts YAMNet to ONNX (verified against
+# TensorFlow), runs the test suite offscreen, compiles with PyInstaller and runs the executable's self-test.
+# Standard input is closed (< NUL), so every prompt takes its default answer: "Build anyway?" after a
+# failed test run is answered "no" and the build fails.
+build_script:
   - >-
-    git submodule update --init --recursive
-before_build:
-  - >-
-    nuget restore "Source\%APP_DIR_NAME%.%SOLUTION_EXT%"
-build:
-  project: Source\%APP_DIR_NAME%.%SOLUTION_EXT%
-  parallel: true
+    "%PYTHON%\python.exe" build.py < NUL
+
 after_build:
+  # Never publish a build that fell back to bundling TensorFlow (1.7 GB): the ONNX conversion must work.
+  - >-
+    if exist "dist\%APP_DIR_NAME%\_internal\tensorflow" (echo [ERROR] TensorFlow was bundled. & exit /b 1)
   - >-
     7z a -r "%APPVEYOR_PROJECT_NAME%_Build_%APPVEYOR_BUILD_NUMBER%.zip" ^
-    -i!"Source\*\bin\*"
-  - >-
-    dotnet nuget locals all --clear
+    ".\dist\%APP_DIR_NAME%"
+
+test: off   # The tests run inside build.py (step 5).
+
 artifacts:
   - path: "%APPVEYOR_PROJECT_NAME%_Build_%APPVEYOR_BUILD_NUMBER%.zip"
     name: "%APPVEYOR_PROJECT_NAME%"

@@ -1,0 +1,14 @@
+# Run time (python src/main.py). The YAMNet model runs on ONNX Runtime from assets/yamnet.onnx,
+# which build.py (or tools/convert_yamnet_to_onnx.py) creates once from the official TensorFlow model.
+PySide6>=6.6
+numpy>=1.26
+scikit-learn>=1.4
+soundfile>=0.12
+soxr>=0.3.7
+onnxruntime>=1.17
+blake3>=0.4
+xxhash>=3.0
+
+# Optional: only needed when assets/yamnet.onnx does not exist (TensorFlow inference engine).
+# tensorflow>=2.15
+# kagglehub>=0.2

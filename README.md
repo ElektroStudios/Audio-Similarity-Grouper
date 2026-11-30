@@ -79,18 +79,27 @@ Sorting thousands of files by hand is not realistic, and sorting them by tags on
 ##### ⚡ The Real Question
 ###### What if your music sorted itself by how it actually sounds, instead of by what its tags claim?
 
+## 🎯 Use Cases
+
+- 💿 **Offline music collectors and data hoarders.** Huge local folders of MP3 and FLAC files, downloaded over the years from many sources, with missing, wrong or useless tags. The application turns that pile into coherent folders, or `.m3u8` playlists, of files with a similar sound and mood, without touching a single tag.
+
+- 🎧 **DJs, streamers and radio hosts.** Pre-classify thousands of tracks by sonic texture and energy before a set, a stream or a radio show, so the tracks that blend well end up together and preparing a session starts from a short list instead of the whole library.
+
+- 🎬 **Video editors, content creators and indie game developers.** Royalty-free music packs often arrive as hundreds of files named like `track_042.wav`, with no useful metadata. Grouping them by sound separates the ambient beds from the epic orchestral cues and the electronic loops, so finding the right background music for a scene takes minutes.
+
+- 🎛️ **Music producers and sound designers.** Sample libraries, loops, ambiences and field recordings grow faster than anyone can label them. Grouping them by acoustic similarity puts the rain recordings with the rain recordings and the drum loops with the drum loops, whatever their file names say.
+
 ## 🖼️ Screenshots
 
-![screenshot](/Images/screenshot.png)
+<p align="center">
+  <img src="/Images/screenshot_01_light.png" alt="Screenshot 01 - Light" width="48%" />
+  <img src="/Images/screenshot_01_dark.png" alt="Screenshot 01 - Dark" width="48%" />
+</p>
 
-![screenshot](/Images/screenshot_light.png)
-
-## 🎦 Videos
-
-<!-- Download a recorded video by clicking [here](/Video/video.mp4) -->
-
-<!-- See a recorded video by clicking on the following button:
-[![Audio-Similarity-Grouper DEMO VIDEO](Images/demo_video.jpg)](https://www.youtube.com/watch?v=XXXXXXXXX)  -->
+<p align="center">
+  <img src="/Images/screenshot_02_light.png" alt="Screenshot 02 - Light" width="48%" />
+  <img src="/Images/screenshot_02_dark.png" alt="Screenshot 02 - Dark" width="48%" />
+</p>
 
 ## 🤖 Features
 
@@ -115,12 +124,12 @@ Sorting thousands of files by hand is not realistic, and sorting them by tags on
 
 ### Database
 
-- Selectable **file identification key**: file content hash (**SHA-256** by default; also **CRC-32, MD5, SHA-1, SHA-512, BLAKE2b, BLAKE3 and XXH3-128**), which survives renames and moves and lets identical copies share one fingerprint; or file name without extension (the original script's key), file name with extension, or full path. The hashes are the standard ones (the same values as any checksum tool) and are remembered, so only new or modified files are read again. Changing the key converts the existing fingerprints, without analyzing anything again.
+- Selectable **file identification key**: file content hash (**BLAKE3** by default; also **CRC-32, MD5, SHA-1, SHA-256, SHA-512, BLAKE2b and XXH3-128**), which survives renames and moves and lets identical copies share one fingerprint; or file name without extension, file name with extension, or full path. The hashes are the standard ones (the same values as any checksum tool) and are remembered, so only new or modified files are read again. Changing the key converts the existing fingerprints, without analyzing anything again.
 - Policies for different files that share the same name-based key (by default, disambiguated by file size), so no fingerprint is ever silently overwritten.
 - Automatic and manual **backups** (every hour and after every 1,000 analyzed files by default, keeping the 2 newest), restore, integrity verification, compaction and pruning of files that no longer exist.
 - Grouping and Auto-K only use the files of the selected input folder, even when the database also holds other folders.
 - Settings that affect the fingerprints are checked before every task, so fingerprints computed with different settings are never mixed.
-- Fully compatible with the database of the original `group_music_by_acoustic_similarity.py` script.
+- Versioned database schema: future versions of the application upgrade an existing database in place, after a safety backup.
 
 ### Interface
 
@@ -146,7 +155,7 @@ Sorting thousands of files by hand is not realistic, and sorting them by tags on
 ## 📝 Requirements
 
 - Microsoft Windows 10 or 11, 64-bit.
-- About 1 GB of free memory during the analysis with the default settings.
+- About 1.20 GB of free memory during the analysis with the default settings.
 - **Optional:** [FFmpeg](https://ffmpeg.org/download.html) (`ffmpeg.exe` on the `PATH`, or selected in the **Settings** tab) to analyze M4A, AAC, WMA, APE, WavPack, Musepack, TTA, AC3, MP2, MKA and M4B files.
 
 To build from source: Python 3.10 to 3.13, 64-bit (3.11 or 3.12 recommended). The first build downloads the YAMNet model from Kaggle and needs TensorFlow, at build time only.
@@ -174,12 +183,20 @@ python build.py
 
 `build.py` installs only the missing dependencies, converts YAMNet to ONNX the first time (and verifies the conversion against TensorFlow), runs the test suite, compiles the application with PyInstaller without bundling TensorFlow, and finally runs the built executable in a headless self-test mode (`AudioSimilarityGrouper.exe --self-test report.json`). The application ends up in `dist\AudioSimilarityGrouper\`.
 
+Project layout:
+
+- `src\` — the application: `main.py` (entry point) and the `audio_similarity_grouper` package.
+- `tests\` — the automated test suite (pytest and pytest-qt).
+- `tools\` — the YAMNet to ONNX conversion script used by `build.py`.
+- `assets\` — the application icon, and the converted ONNX model once `build.py` creates it.
+- `.claude\skills\` — development and maintenance guide for Claude (Anthropic's AI assistant), used when working on this project with Claude Code.
+
 To run from source instead:
 
 ```bat
 pip install -r requirements.txt
 python tools\convert_yamnet_to_onnx.py --output assets\yamnet.onnx
-python main.py
+python src\main.py
 ```
 
 (The conversion needs `tensorflow`, `kagglehub`, `tf2onnx` and `onnx`, listed in `requirements-dev.txt`. Without `assets\yamnet.onnx`, the application falls back to TensorFlow if it is installed.)
@@ -191,7 +208,7 @@ pip install -r requirements-dev.txt
 python -m pytest
 ```
 
-The decoder and the silence trimming are verified **bit for bit** against `librosa` 0.11, the reference used by the original script, across 15 audio formats. librosa is only needed by the tests: the application does not use it.
+The decoder and the silence trimming are verified **bit for bit** against `librosa` 0.11, used as the reference implementation, across 15 audio formats. librosa is only needed by the tests: the application does not use it.
 
 ## 🔄 Change Log
 

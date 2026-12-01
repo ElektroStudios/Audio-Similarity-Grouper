@@ -23,6 +23,7 @@ from audio_similarity_grouper.formatting import format_byte_size
 from audio_similarity_grouper.gui import main_window as mw
 from audio_similarity_grouper.gui.themes import DARK, LIGHT
 from audio_similarity_grouper.gui.widgets import AboutDialog
+from audio_similarity_grouper.paths import display_path
 from audio_similarity_grouper.settings import load_settings
 from audio_similarity_grouper.tasks import AutoKOutcome
 
@@ -486,9 +487,12 @@ def test_all_in_one_success_leaves_green_full_progress(window, qtbot, settings, 
     assert "indeterminate" in states and "normal" in states and states[-1] == "none"
     assert w.windowTitle() == APP_TITLE
     w.tbl_clusters.selectRow(0)
-    assert w.lst_songs.count() == 8
+    assert w.tbl_files.rowCount() == 8
     rows = list(csv.reader(w.export_cluster_csv(Path(settings.output_dir) / "c.csv").open(encoding="utf-8-sig")))
     assert len(rows) == 25
+    assert rows[0] == ["Cluster", "File Name", "Size (Bytes)", "Size", "Confidence (%)", "Closest Other Folder",
+                       "Path"]
+    assert all(0 <= float(r[4]) <= 100 and r[5].startswith("Cluster_") and r[5] != r[0] for r in rows[1:])
 
 
 def test_cancel_during_analysis(window, qtbot, settings, monkeypatch, decoder):
@@ -965,3 +969,47 @@ def test_cluster_prefix_cannot_receive_characters_not_allowed_in_folder_names(wi
     edit.insert("Pasted: A/B?")  # Same path as pasting from the clipboard.
     assert edit.text() == "Pasted AB"
     assert window.collect_settings().cluster_prefix == "Pasted AB"
+
+
+def test_cluster_explorer_lists_the_least_certain_files_first(window, qtbot, settings, monkeypatch):
+    w = window
+    w.spin_k.setValue(3)
+    w.run_analyze_only()
+    wait_idle(qtbot, w)
+    w.run_preview()
+    qtbot.waitUntil(lambda: w.preview_assignment is not None and not w.is_busy, timeout=TIMEOUT)
+    t = w.tbl_files
+    assert [t.horizontalHeaderItem(c).text() for c in range(t.columnCount())] == \
+        ["File", "Size", "Confidence", "Closest Other Folder"]
+    folder = w.tbl_clusters.item(w.tbl_clusters.currentRow(), 0).text()
+    assert t.rowCount() == 8
+    values = [t.item(r, 2).data(Qt.UserRole) for r in range(t.rowCount())]
+    assert values == sorted(values) and all(0.0 <= v <= 1.0 for v in values)
+    assert all(t.item(r, 2).text().endswith(" %") for r in range(t.rowCount()))
+    assert all(t.item(r, 3).text().startswith("Cluster_") and t.item(r, 3).text() != folder
+               for r in range(t.rowCount()))
+    # Each row still shows the fit of its own file after sorting.
+    a = w.preview_assignment
+    by_path = {display_path(fp): a.fit_at(folder, i) for i, fp in enumerate(a.clusters[folder])}
+    for r in range(t.rowCount()):
+        fit = by_path[t.item(r, 0).data(Qt.UserRole)]
+        assert t.item(r, 2).data(Qt.UserRole) == pytest.approx(fit.confidence) and t.item(r, 3).text() == fit.runner_up
+    # Search keeps working on the file names.
+    first = t.item(0, 0).text()
+    w.txt_file_search.setText(first)
+    assert [r for r in range(t.rowCount()) if not t.isRowHidden(r)] == [0]
+    w.txt_file_search.clear()
+    # Double-click plays the file.
+    opened = []
+    monkeypatch.setattr(mw.QDesktopServices, "openUrl", lambda url: opened.append(url.toLocalFile()))
+    t.cellDoubleClicked.emit(0, 2)
+    assert Path(opened[0]) == Path(t.item(0, 0).data(Qt.UserRole))
+    # Writing the previewed assignment keeps the confidence values, now for the written files.
+    w.ask_choice = lambda *a, **k: 0
+    w.execute_preview_output()
+    qtbot.waitUntil(lambda: w.preview_assignment is None and not w.is_busy, timeout=TIMEOUT)
+    written = w.current_assignment
+    assert written.fits == a.fits
+    assert all(Path(display_path(fp)).parent.parent.name == "Clusters_K03" for _, fp in written.iter_items())
+    w.tbl_clusters.selectRow(0)
+    assert t.item(0, 2).text() != "—"

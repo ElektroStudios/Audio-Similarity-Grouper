@@ -110,19 +110,41 @@ def clean_folder(folder: Path) -> None:
             child.unlink()
 
 
+@dataclass(frozen=True)
+class FileFit:
+    """How clearly a file belongs to its folder (see clustering.assignment_confidence)."""
+    confidence: float  # 0 = exactly between two folders, 1 = on the folder's center.
+    runner_up: str     # Name of the closest other folder.
+
+
 @dataclass
 class ClusterAssignment:
     """Mapping of cluster folder name -> member files (stable order)."""
     k: int
     prefix: str
     clusters: dict[str, list[Path]] = field(default_factory=dict)
+    # Parallel to 'clusters': fits[name][i] describes clusters[name][i]. Empty when unknown.
+    fits: dict[str, list[FileFit]] = field(default_factory=dict)
 
     @classmethod
-    def from_labels(cls, files: list[Path], labels, k: int, prefix: str) -> "ClusterAssignment":
+    def from_labels(cls, files: list[Path], labels, k: int, prefix: str, distances=None) -> "ClusterAssignment":
         clusters = {cluster_folder_name(prefix, i): [] for i in range(k)}
         for fp, label in zip(files, labels):
             clusters[cluster_folder_name(prefix, int(label))].append(Path(fp))
-        return cls(k, prefix, clusters)
+        fits: dict[str, list[FileFit]] = {}
+        if distances is not None:
+            from .clustering import assignment_confidence
+            confidence, runner_up = assignment_confidence(distances, labels)
+            fits = {name: [] for name in clusters}
+            for label, conf, other in zip(labels, confidence, runner_up):
+                fits[cluster_folder_name(prefix, int(label))].append(
+                    FileFit(float(conf), cluster_folder_name(prefix, int(other))))
+        return cls(k, prefix, clusters, fits)
+
+    def fit_at(self, name: str, index: int) -> FileFit | None:
+        """Fit of the index-th file of a folder, or None when the assignment has no fits."""
+        folder_fits = self.fits.get(name)
+        return folder_fits[index] if folder_fits and index < len(folder_fits) else None
 
     @property
     def total_files(self) -> int:

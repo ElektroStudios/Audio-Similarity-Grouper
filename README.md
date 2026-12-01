@@ -118,6 +118,7 @@ Sorting thousands of files by hand is not realistic, and sorting them by tags on
 
 - **K-Means** clustering into a fixed number of folders, or **Auto-K**: evaluates a configurable range of folder counts (minimum, maximum, step) and ranks them by Silhouette score and the Elbow method. A faster approximate mode (Mini-Batch K-Means) and a slower, more reliable mode (full K-Means) are available.
 - **Preview (dry run)** and a **Cluster Explorer** to inspect which files landed in each folder before anything is written to disk.
+- A **confidence** value for every file: how clearly it belongs to its folder, and which other folder it is closest to. The borderline files are listed first, so you can listen to them before grouping.
 - Output as **copied** files, **moved** files or **M3U8 playlists**.
 - Policies for existing output folders: create a renamed folder (`Clusters_K12 (1)`), skip existing files or overwrite them.
 - Audio files are **never renamed**. Copies are written atomically: a cancelled copy never leaves half-written files behind.

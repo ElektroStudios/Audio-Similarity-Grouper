@@ -17,8 +17,8 @@ from typing import Callable
 from . import cache_db
 from .audio import InferenceService, SilentTrackError, load_and_normalize_audio
 from .cache_db import AudioParams, AutoBackupPolicy
-from .clustering import (AutoKResult, RankedK, build_candidates, evaluate_k_range, normalize_feature_matrix,
-                         rank_auto_k, run_kmeans)
+from .clustering import (AutoKResult, RankedK, build_candidates, evaluate_k_range, fit_kmeans,
+                         normalize_feature_matrix, rank_auto_k)
 from .formatting import format_byte_size, format_counter, format_eta, format_int, format_percent
 from .naming import (HASH_ALGORITHM_NAMES, HASH_KEY_MODES, KEY_MODE_LABELS, KeyResolution, hash_file,
                      make_key_function, resolve_audio_cache_keys)
@@ -560,9 +560,10 @@ def group(ctx: TaskContext, req: TaskRequest, conn: sqlite3.Connection, scan: Sc
         ctx.log(INFO, f"[GROUP] Feature normalization: {norm_label}")
         ctx.log(INFO, f"[GROUP] Running K-Means into {format_int(k)} folders (10 initializations)... please wait.")
         t0 = time.perf_counter()
-        labels = run_kmeans(X_scaled, k)
+        labels, distances = fit_kmeans(X_scaled, k)
         ctx.log(OK, f"[GROUP] K-Means finished in {time.perf_counter() - t0:,.2f} seconds.")
-        assignment = ClusterAssignment.from_labels(valid_files, labels, k, s.cluster_prefix)
+        assignment = ClusterAssignment.from_labels(valid_files, labels, k, s.cluster_prefix, distances)
+        del distances
 
     out = GroupOutcome(assignment=assignment, mode=mode)
     if mode == "preview":

@@ -10,7 +10,7 @@ fingerprint database and automatic estimation of the best number of folders (Aut
 import struct
 
 APP_NAME = "Audio Similarity Grouper"
-APP_VERSION = "1.0.0"
+APP_VERSION = "1.0.1"
 APP_AUTHOR = "ElektroStudios"
 APP_ORGANIZATION = "ElektroStudios"
 APP_URL = "https://github.com/ElektroStudios/Audio-Similarity-Grouper"

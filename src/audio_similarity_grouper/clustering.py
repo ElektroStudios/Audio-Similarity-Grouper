@@ -7,6 +7,8 @@ import time
 from dataclasses import dataclass, field
 from typing import Callable
 
+import numpy as np
+
 NORMALIZATION_STANDARD = "standard"
 NORMALIZATION_L2 = "l2"
 ENGINE_MINIBATCH = "minibatch"
@@ -198,9 +200,40 @@ def estimate_silhouette_memory(sample_size: int, total_songs: int, dimensions: i
 
 def run_kmeans(X_scaled, k: int, n_init: int = 10):
     """Runs the final full K-Means (random_state=42) and returns integer labels."""
+    return fit_kmeans(X_scaled, k, n_init)[0]
+
+
+def fit_kmeans(X_scaled, k: int, n_init: int = 10):
+    """
+    Runs the final full K-Means (random_state=42).
+    Returns (labels, distances): distances[i, j] is the distance from file i to the center of cluster j.
+    """
     from sklearn.cluster import KMeans
     if k < 2:
         raise ValueError("Cluster count must be at least 2.")
     if X_scaled.shape[0] < k:
         raise ValueError(f"Only {X_scaled.shape[0]:,} files are available; they cannot be split into {k:,} folders.")
-    return KMeans(n_clusters=k, random_state=RANDOM_STATE, n_init=n_init).fit_predict(X_scaled)
+    model = KMeans(n_clusters=k, random_state=RANDOM_STATE, n_init=n_init).fit(X_scaled)
+    return model.labels_, model.transform(X_scaled).astype(np.float32, copy=False)
+
+
+def assignment_confidence(distances, labels):
+    """
+    How clearly each file belongs to its folder, from the distances to every cluster center.
+    Returns (confidence, runner_up): confidence = 1 - d_own^2 / d_next^2, in [0, 1], where d_own is the distance
+    to the file's own center and d_next to the closest other center (K-Means minimizes squared distances).
+    0 means the file is exactly halfway between two folders; 1 means it sits on its own center. runner_up is the
+    index of that closest other cluster.
+    """
+    d = np.asarray(distances, dtype=np.float64)
+    labels = np.asarray(labels, dtype=np.int64)
+    rows = np.arange(d.shape[0])
+    own = d[rows, labels]
+    others = d.copy()
+    others[rows, labels] = np.inf
+    runner_up = np.argmin(others, axis=1)
+    nearest_other = others[rows, runner_up]
+    with np.errstate(divide="ignore", invalid="ignore"):
+        confidence = 1.0 - np.square(own) / np.square(nearest_other)
+    confidence = np.where(nearest_other > 0, confidence, 0.0)
+    return np.clip(confidence, 0.0, 1.0), runner_up

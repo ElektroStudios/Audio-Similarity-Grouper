@@ -637,17 +637,24 @@ class UiBuilderMixin:
         right = QWidget()
         rv = QVBoxLayout(right)
         rv.setContentsMargins(0, 0, 0, 0)
-        self.txt_song_search = QLineEdit()
-        self.txt_song_search.setPlaceholderText("Search files in the selected folder...")
-        self.txt_song_search.setClearButtonEnabled(True)
-        self.txt_song_search.setToolTip("Show only the files whose name contains this text.")
-        self.txt_song_search.textChanged.connect(self._filter_songs)
-        self.lst_songs = QListWidget()
-        self.lst_songs.setToolTip("Files in the selected folder.\nDouble-click a file to play it in the default "
-                                  "media player and judge the grouping by ear.")
-        self.lst_songs.itemDoubleClicked.connect(self._play_song)
-        rv.addWidget(self.txt_song_search)
-        rv.addWidget(self.lst_songs)
+        self.txt_file_search = QLineEdit()
+        self.txt_file_search.setPlaceholderText("Search files in the selected folder...")
+        self.txt_file_search.setClearButtonEnabled(True)
+        self.txt_file_search.setToolTip("Show only the files whose name contains this text.")
+        self.txt_file_search.textChanged.connect(self._filter_files)
+        self.tbl_files = self._make_table(
+            ["File", "Size", "Confidence", "Closest Other Folder"],
+            "Files in the selected folder, the files closest to another folder first.\n"
+            "Confidence: how clearly the file belongs to this folder. 0 % means it sounds as close to the closest "
+            "other folder as to this one; 100 % means it sits right at the center of this folder.\n"
+            "Double-click a file to play it in the default media player and judge the grouping by ear.")
+        header = self.tbl_files.horizontalHeader()
+        header.setSectionResizeMode(0, QHeaderView.Stretch)
+        for col in (1, 2, 3):
+            header.setSectionResizeMode(col, QHeaderView.ResizeToContents)
+        self.tbl_files.cellDoubleClicked.connect(self._play_file)
+        rv.addWidget(self.txt_file_search)
+        rv.addWidget(self.tbl_files)
         self.results_splitter.addWidget(self.tbl_clusters)
         self.results_splitter.addWidget(right)
         self.results_splitter.setSizes([380, 700])

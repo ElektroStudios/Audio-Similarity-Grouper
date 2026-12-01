@@ -1,6 +1,13 @@
 # Audio Similarity Grouper Change Log 📋
 
-## v1.0.0 *(current)* 🆕
+## v1.0.1 *(current)* 🆕
+
+#### 🌟 Improvements
+
+ - Cluster Explorer: new **Confidence** column that shows how clearly each file belongs to its folder (0 % means it is exactly halfway between its folder and the closest other one, 100 % means it sits right at the center of its folder), and a **Closest Other Folder** column. The files closest to another folder are listed first, so the borderline files can be checked (and played) before anything is written to disk with Preview.
+ - The folder results CSV export includes the confidence and the closest other folder of every file.
+
+## v1.0.0
 
 #### 🚀 Initial release
 

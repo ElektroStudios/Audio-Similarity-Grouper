@@ -75,6 +75,11 @@ dictionaries in `gui/themes.py`. Both themes (Dark and Light, plus "System") mus
   tooltips fight and the tooltip flickers. Tables that need explanations use **per-cell** tooltips
   (`AUTOK_COLUMN_TIPS`), not a table-wide tooltip.
 - Numeric columns use `NumericTableItem` so sorting is numeric.
+- Cluster Explorer file table (`tbl_files`): File, Size, Confidence, Closest Other Folder, sorted by confidence
+  ascending so the borderline files come first. Confidence comes from `clustering.assignment_confidence`
+  (1 - d_own^2 / d_next^2 from the K-Means distances) and is stored per file in `ClusterAssignment.fits`, parallel
+  to `clusters` (it survives Preview -> write, because copy/move keeps the same order). Assignments without fits
+  show "—" and sort last.
 
 ## Dialogs
 

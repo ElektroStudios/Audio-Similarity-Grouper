@@ -14,7 +14,7 @@ import shiboken6
 from PySide6.QtCore import QByteArray, QEvent, QObject, Qt, QTimer, QUrl, Signal, Slot
 from PySide6.QtGui import QAction, QDesktopServices, QIcon
 from PySide6.QtWidgets import (QAbstractItemView, QApplication, QCheckBox, QComboBox, QFileDialog, QLineEdit,
-                               QListWidgetItem, QMainWindow, QMessageBox, QPushButton, QRadioButton, QSpinBox,
+                               QMainWindow, QMessageBox, QPushButton, QRadioButton, QSpinBox,
                                QSystemTrayIcon)
 
 from .. import APP_NAME, APP_TITLE, cache_db
@@ -1414,26 +1414,47 @@ class MainWindow(UiBuilderMixin, QMainWindow):
             t.selectRow(0)
 
     def _on_cluster_selected(self) -> None:
-        self.lst_songs.clear()
+        t = self.tbl_files
+        t.setSortingEnabled(False)
+        t.setRowCount(0)
         rows = self.tbl_clusters.selectionModel().selectedRows()
         if not rows or self.current_assignment is None:
+            t.setSortingEnabled(True)
             return
+        a = self.current_assignment
         name = self.tbl_clusters.item(rows[0].row(), 0).text()
-        for fp in self.current_assignment.clusters.get(name, []):
-            item = QListWidgetItem(f"{Path(fp).name}   —   {format_byte_size(self._size_cache.get(str(fp), 0))}")
-            item.setData(Qt.UserRole, display_path(fp))
-            item.setToolTip(display_path(fp))
-            self.lst_songs.addItem(item)
-        self._filter_songs()
+        files = a.clusters.get(name, [])
+        t.setRowCount(len(files))
+        for row, fp in enumerate(files):
+            shown = display_path(fp)
+            item = text_item(Path(fp).name)
+            item.setData(Qt.UserRole, shown)
+            item.setToolTip(shown)
+            t.setItem(row, 0, item)
+            size = self._size_cache.get(str(fp), 0)
+            t.setItem(row, 1, NumericTableItem(format_byte_size(size), size))
+            fit = a.fit_at(name, row)
+            if fit is None:  # Unknown (no distances): sorts last, after every known value.
+                t.setItem(row, 2, NumericTableItem("—", 2.0))
+                t.setItem(row, 3, text_item("—"))
+            else:
+                conf = NumericTableItem(f"{fit.confidence * 100:.1f} %", fit.confidence)
+                conf.setToolTip("0 % means exactly halfway between this folder and the closest other one.")
+                t.setItem(row, 2, conf)
+                t.setItem(row, 3, text_item(fit.runner_up))
+        t.setSortingEnabled(True)
+        t.sortItems(2, Qt.AscendingOrder)  # The files that could belong to another folder first.
+        self._filter_files()
 
-    def _filter_songs(self, *_args) -> None:
-        needle = self.txt_song_search.text().strip().lower()
-        for i in range(self.lst_songs.count()):
-            item = self.lst_songs.item(i)
-            item.setHidden(bool(needle) and needle not in item.text().lower())
+    def _filter_files(self, *_args) -> None:
+        needle = self.txt_file_search.text().strip().lower()
+        t = self.tbl_files
+        for row in range(t.rowCount()):
+            item = t.item(row, 0)
+            t.setRowHidden(row, bool(needle) and needle not in item.text().lower())
 
-    def _play_song(self, item: QListWidgetItem) -> None:
-        path = item.data(Qt.UserRole)
+    def _play_file(self, row: int, _col: int = 0) -> None:
+        path = self.tbl_files.item(row, 0).data(Qt.UserRole)
         if not path or not Path(path).is_file():
             self.show_error("File Not Found", f"The file does not exist (it may have been moved):\n{path}")
             return
@@ -1518,13 +1539,18 @@ class MainWindow(UiBuilderMixin, QMainWindow):
         try:
             with Path(path).open("w", encoding="utf-8-sig", newline="") as f:
                 w = csv.writer(f)
-                w.writerow(["Cluster", "File Name", "Size (Bytes)", "Size", "Path"])
-                for name, fp in a.iter_items():
-                    try:
-                        b = Path(fp).stat().st_size
-                    except OSError:
-                        b = 0
-                    w.writerow([name, Path(fp).name, b, format_byte_size(b), display_path(fp)])
+                w.writerow(["Cluster", "File Name", "Size (Bytes)", "Size", "Confidence (%)", "Closest Other Folder",
+                            "Path"])
+                for name in sorted(a.clusters):
+                    for index, fp in enumerate(a.clusters[name]):
+                        try:
+                            b = Path(fp).stat().st_size
+                        except OSError:
+                            b = 0
+                        fit = a.fit_at(name, index)
+                        w.writerow([name, Path(fp).name, b, format_byte_size(b),
+                                    "" if fit is None else f"{fit.confidence * 100:.1f}",
+                                    "" if fit is None else fit.runner_up, display_path(fp)])
         except OSError as ex:
             self.show_error("Export Failed", str(ex))
             return None

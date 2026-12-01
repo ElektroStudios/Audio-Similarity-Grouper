@@ -6,8 +6,9 @@ import numpy as np
 import pytest
 
 from audio_similarity_grouper import output
-from audio_similarity_grouper.clustering import (AutoKResult, ClusteringCancelled, build_candidates, compute_elbow_k,
-                                               evaluate_k_range, normalize_feature_matrix, rank_auto_k, run_kmeans)
+from audio_similarity_grouper.clustering import (AutoKResult, ClusteringCancelled, assignment_confidence,
+                                               build_candidates, compute_elbow_k, evaluate_k_range, fit_kmeans,
+                                               normalize_feature_matrix, rank_auto_k, run_kmeans)
 from audio_similarity_grouper.output import (ClusterAssignment, TransferOutcome, check_disk_space, clean_folder,
                                            resolve_output_run_dir, transfer_file, write_m3u8_playlists)
 
@@ -99,6 +100,39 @@ def test_run_kmeans(blobs):
         run_kmeans(blobs, 1)
 
 
+def test_fit_kmeans_returns_the_distance_to_every_center(blobs):
+    X = normalize_feature_matrix(blobs, "standard")[0]
+    labels, distances = fit_kmeans(X, 3)
+    assert np.array_equal(labels, run_kmeans(X, 3))  # Same model, same labels.
+    assert distances.shape == (90, 3) and distances.dtype == np.float32
+    assert np.array_equal(np.argmin(distances, axis=1), labels)  # Each file is nearest to its own center.
+
+
+def test_assignment_confidence_values():
+    distances = np.array([[1.0, 2.0, 4.0],    # Clearly in folder 0, folder 1 is the closest other one.
+                          [3.0, 3.0, 9.0],    # Exactly between folders 0 and 1.
+                          [0.0, 5.0, 1.0],    # On the center of folder 0.
+                          [4.0, 8.0, 2.0]])   # In folder 2, folder 0 is the closest other one.
+    confidence, runner_up = assignment_confidence(distances, [0, 0, 0, 2])
+    assert np.allclose(confidence, [0.75, 0.0, 1.0, 0.75])
+    assert runner_up.tolist() == [1, 1, 2, 0]
+    # Two identical centers: no division by zero, the file is reported as fully ambiguous.
+    confidence, _ = assignment_confidence(np.zeros((1, 2)), [0])
+    assert confidence.tolist() == [0.0]
+
+
+def test_well_separated_files_have_high_confidence_and_outliers_low(blobs):
+    X = normalize_feature_matrix(blobs, "standard")[0]
+    labels, distances = fit_kmeans(X, 3)
+    confidence, _ = assignment_confidence(distances, labels)
+    assert np.median(confidence) > 0.5
+    halfway = (X[1] + X[31]) / 2  # A file exactly between two groups.
+    d = np.linalg.norm(np.vstack([X, halfway]) [:, None, :] - np.vstack([X[labels == j].mean(axis=0)
+                                                                      for j in range(3)])[None], axis=2)
+    conf, _ = assignment_confidence(d[-1:], [int(np.argmin(d[-1]))])
+    assert conf[0] < 0.2
+
+
 # ------------------------------------------------------------------ output folders & files
 def test_output_folder_rename_explorer_style(tmp_path):
     assert resolve_output_run_dir(tmp_path, 20, "rename").name == "Clusters_K20"
@@ -184,7 +218,7 @@ def test_m3u8_playlists_and_assignment(tmp_path):
     files = [_src(tmp_path, f"t{i}.mp3") for i in range(5)]
     a = ClusterAssignment.from_labels(files, [0, 1, 0, 2, 1], 3, "Cluster_")
     assert {k: len(v) for k, v in a.clusters.items()} == {"Cluster_01": 2, "Cluster_02": 2, "Cluster_03": 1}
-    assert a.total_files == 5
+    assert a.total_files == 5 and a.fits == {} and a.fit_at("Cluster_01", 0) is None
     written = write_m3u8_playlists(tmp_path / "pl", a)
     assert [p.name for p in written] == ["Cluster_01.m3u8", "Cluster_02.m3u8", "Cluster_03.m3u8"]
     text = written[0].read_text(encoding="utf-8").splitlines()
@@ -202,3 +236,14 @@ def test_disk_space_and_clean_folder(tmp_path):
     clean_folder(tmp_path / "x")
     assert list((tmp_path / "x").iterdir()) == []
     shutil.rmtree(tmp_path / "x")
+
+
+def test_assignment_keeps_a_fit_for_every_file_in_folder_order(tmp_path):
+    files = [_src(tmp_path, f"f{i}.mp3") for i in range(4)]
+    distances = np.array([[1.0, 2.0], [2.0, 1.0], [1.0, 1.0], [3.0, 1.0]])
+    a = ClusterAssignment.from_labels(files, [0, 1, 0, 1], 2, "G_", distances)
+    assert a.clusters == {"G_01": [files[0], files[2]], "G_02": [files[1], files[3]]}
+    assert [f.confidence for f in a.fits["G_01"]] == [0.75, 0.0]
+    assert [f.runner_up for f in a.fits["G_01"]] == ["G_02", "G_02"]
+    assert a.fit_at("G_02", 1).confidence == pytest.approx(1 - 1 / 9) and a.fit_at("G_02", 1).runner_up == "G_01"
+    assert a.fit_at("G_02", 5) is None and a.fit_at("Missing", 0) is None

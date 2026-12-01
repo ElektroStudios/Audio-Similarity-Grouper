@@ -94,8 +94,8 @@ contains `src`) when running from source. Settings, the default database and `as
    `QT_SCALE_FACTOR` 1.25 and 1.5, and with simulated long paths. Use realistic numbers in test data.
 8. **No TensorFlow or librosa at run time.** The built app uses ONNX Runtime; librosa is only the bit-exact
    reference in tests. `test_application_does_not_import_librosa_at_run_time` guards this.
-9. **CHANGELOG**: adding a version entry means bumping `APP_VERSION` too (v1.0.0 is unreleased: keep editing
-   its entry instead of adding new versions unless the maintainer says it was released).
+9. **CHANGELOG**: the maintainer decides when a new version starts. Until he asks for one, fold changes into the
+   current entry (marked `*(current)*`). A new entry means bumping `APP_VERSION` in the same change.
 10. **Verify before delivering**: pyflakes, full test runs, look at screenshots of changed UI (both themes),
     and re-read every requested item against the diff.
 

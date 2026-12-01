@@ -56,9 +56,9 @@ leave the model or `dist/` in the delivered project.
 ## Docs/CHANGELOG.md
 
 - Format: `## vX.Y.Z *(current)* 🆕`, then `#### 🚀 ...` / `#### 🌟 Highlights` sections with ` - ` bullets.
-- v1.0.0 has not been released: fold changes into its entry. A new version entry is added only when the
-  maintainer says the previous one was published, and then `APP_VERSION` in `src/audio_similarity_grouper/__init__.py`
-  is bumped in the same change (and anything derived from it).
+- Fold changes into the entry marked `*(current)*` until the maintainer asks for a new version (he asked for
+  v1.0.1 after committing v1.0.0). A new entry moves the `*(current)* 🆕` marker to it and bumps `APP_VERSION` in
+  `src/audio_similarity_grouper/__init__.py` in the same change (and anything derived from it).
 
 ## Delivery
 

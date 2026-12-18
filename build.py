@@ -38,7 +38,9 @@ import time
 import urllib.request
 import zipfile
 import zlib
+from contextlib import contextmanager
 from pathlib import Path
+from typing import Literal
 
 # CONFIGURATION
 APP_EXE_NAME = "AudioSimilarityGrouper"
@@ -50,7 +52,7 @@ RUN_TESTS_BEFORE_BUILD = True
 RUN_SELF_TEST_AFTER_BUILD = True
 CONVERT_MODEL_TO_ONNX = True
 # "auto" = only if no ONNX model is available; True = always; False = never.
-BUNDLE_TENSORFLOW = "auto"
+BUNDLE_TENSORFLOW: bool | Literal["auto"] = "auto"
 
 BUILD_PACKAGES = ["pyinstaller>=6.5"]
 CONVERSION_PACKAGES = ["tensorflow>=2.15", "kagglehub>=0.2", "tf2onnx>=1.16", "onnx>=1.14", "onnxruntime>=1.17"]
@@ -115,6 +117,35 @@ def format_size(num_bytes: int) -> str:
 
 def temporary_build_cache_directory() -> Path:
     return Path(tempfile.gettempdir()) / APP_EXE_NAME
+
+
+def windows_extended_path(path: str) -> str:
+    """Use Win32 extended-length syntax for an already absolute, normalized path."""
+    if path.startswith(("\\\\?\\", "\\\\.\\")):
+        return path
+    if path.startswith("\\\\"):
+        return "\\\\?\\UNC\\" + path[2:]
+    return "\\\\?\\" + path
+
+
+@contextmanager
+def temporary_build_workspace(cache_root: Path):
+    """Clean up long Windows paths without passing extended paths to build tools."""
+    root = cache_root.absolute()
+    cleanup_root = windows_extended_path(str(root)) if os.name == "nt" else str(root)
+    # TemporaryDirectory retains the extended path for recursive removal. The
+    # build tools still receive the ordinary path to the same directory.
+    temporary = tempfile.TemporaryDirectory(prefix="asg-build-", dir=cleanup_root)
+    work = root / Path(temporary.name).name
+    try:
+        yield work
+    finally:
+        try:
+            temporary.cleanup()
+        except OSError as exc:
+            # Cleanup is not a build validation step. Preserve both a valid
+            # published distribution and any original build/test exception.
+            print(f"  [WARN] Could not remove temporary build workspace {work}: {exc}", flush=True)
 
 
 def uv_cache_directory(cache_root: Path) -> Path:
@@ -331,11 +362,12 @@ def prepare_onnx_model(stage: Path, cache_root: Path, uv: str, env: dict[str, st
     return model
 
 
-def should_bundle_tensorflow(onnx_model: Path | None) -> bool:
-    if BUNDLE_TENSORFLOW is True:
-        return True
-    if onnx_model is None and BUNDLE_TENSORFLOW is False:
-        raise RuntimeError("BUNDLE_TENSORFLOW = False but no verified ONNX model is available.")
+def should_bundle_tensorflow(onnx_model: Path | None, policy: bool | Literal["auto"]) -> bool:
+    """Resolve the configurable policy, including the original automatic fallback."""
+    if isinstance(policy, bool):
+        if not policy and onnx_model is None:
+            raise RuntimeError("BUNDLE_TENSORFLOW = False but no verified ONNX model is available.")
+        return policy
     return onnx_model is None
 
 
@@ -407,7 +439,7 @@ def run_tests() -> None:
 
 
 def build(icon: Path, onnx_model: Path | None) -> Path:
-    bundle_tf = should_bundle_tensorflow(onnx_model)
+    bundle_tf = should_bundle_tensorflow(onnx_model, BUNDLE_TENSORFLOW)
     banner(6, f"Compiling with PyInstaller ({'--onefile' if BUILD_ONEFILE else '--onedir'}, "
               f"{'WITH TensorFlow' if bundle_tf else 'ONNX Runtime, without TensorFlow'})")
     cmd = [sys.executable, "-B", "-m", "PyInstaller", "--noconfirm", "--windowed", "--noupx",
@@ -677,7 +709,7 @@ def compile_stage() -> None:
     print_dependency_versions()
     run_tests()
     exe = build(icon, model)
-    bundle_tf = should_bundle_tensorflow(model)
+    bundle_tf = should_bundle_tensorflow(model, BUNDLE_TENSORFLOW)
     self_test(exe, bundle_tf=bundle_tf)
 
 
@@ -759,8 +791,7 @@ def main() -> int:
     cache_root.mkdir(parents=True, exist_ok=True)
     banner(2, "Preparing uv and temporary build workspace")
     uv = ensure_uv(cache_root)
-    with tempfile.TemporaryDirectory(prefix="asg-build-", dir=cache_root) as temp:
-        work = Path(temp)
+    with temporary_build_workspace(cache_root) as work:
         env = build_environment(cache_root, work)
         if args.test_only:
             # Coverage must refer to the real checkout for SonarQube; otherwise
@@ -790,7 +821,7 @@ def main() -> int:
             copy_model(model, ROOT / ONNX_MODEL_PATH)
             print(f"  [OK] Exported verified model to {ROOT / ONNX_MODEL_PATH}")
             return 0
-        bundle_tf = should_bundle_tensorflow(model)
+        bundle_tf = should_bundle_tensorflow(model, BUNDLE_TENSORFLOW)
         packages = list(BUILD_PACKAGES)
         if RUN_TESTS_BEFORE_BUILD:
             packages.extend(TEST_PACKAGES)

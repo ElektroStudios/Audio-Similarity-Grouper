@@ -40,6 +40,43 @@ class BuildTests(unittest.TestCase):
         with patch.object(build.tempfile, "gettempdir", return_value=str(self.root)):
             self.assertEqual(build.temporary_build_cache_directory(), self.root / "AudioSimilarityGrouper")
 
+    def test_extended_windows_workspace_paths(self):
+        for original, expected in (
+            (r"C:\Users\appveyor\Temp\ASG", r"\\?\C:\Users\appveyor\Temp\ASG"),
+            (r"\\server\share\Temp\ASG", r"\\?\UNC\server\share\Temp\ASG"),
+            (r"\\?\C:\Temp\ASG", r"\\?\C:\Temp\ASG"),
+            (r"\\?\UNC\server\share\ASG", r"\\?\UNC\server\share\ASG"),
+        ):
+            with self.subTest(path=original):
+                self.assertEqual(build.windows_extended_path(original), expected)
+
+    @unittest.skipUnless(os.name == "nt", "Requires Windows extended-length paths")
+    def test_workspace_removes_real_long_windows_paths(self):
+        self.cache.mkdir()
+        with build.temporary_build_workspace(self.cache) as work:
+            extended = Path(build.windows_extended_path(str(work)))
+            deep = extended.joinpath(*(["long-directory-" + "x" * 50] * 6))
+            deep.mkdir(parents=True)
+            (deep / "file.txt").write_text("test", encoding="utf-8")
+            self.assertGreater(len(str(deep)), 260)
+        self.assertFalse(work.exists())
+
+    def test_workspace_cleanup_error_does_not_fail_successful_work(self):
+        self.cache.mkdir()
+        with patch.object(build.tempfile.TemporaryDirectory, "cleanup", side_effect=OSError("synthetic cleanup error")), \
+             patch("builtins.print") as output:
+            with build.temporary_build_workspace(self.cache) as work:
+                self.assertTrue(work.is_dir())
+        self.assertIn("Could not remove temporary build workspace", str(output.call_args_list))
+
+    def test_workspace_cleanup_error_preserves_original_build_failure(self):
+        self.cache.mkdir()
+        with patch.object(build.tempfile.TemporaryDirectory, "cleanup", side_effect=OSError("synthetic cleanup error")), \
+             patch("builtins.print"):
+            with self.assertRaisesRegex(RuntimeError, "original compiler error"):
+                with build.temporary_build_workspace(self.cache):
+                    raise RuntimeError("original compiler error")
+
     def test_all_explicit_cache_paths_are_under_temp_and_process_local(self):
         before = dict(os.environ)
         with patch.dict(os.environ, {"UV_CACHE_DIR": "global-cache", "PYINSTALLER_CONFIG_DIR": "global-pyi",
@@ -326,16 +363,14 @@ class BuildTests(unittest.TestCase):
 
     def test_original_default_tensorflow_fallback_and_explicit_modes(self):
         self.assertEqual(build.BUNDLE_TENSORFLOW, "auto")
-        self.assertTrue(build.should_bundle_tensorflow(None))
-        self.assertFalse(build.should_bundle_tensorflow(Path("yamnet.onnx")))
-        with patch.object(build, "BUNDLE_TENSORFLOW", False):
-            with self.assertRaisesRegex(RuntimeError, "no verified ONNX"):
-                build.should_bundle_tensorflow(None)
-            self.assertFalse(build.should_bundle_tensorflow(Path("yamnet.onnx")))
-        with patch.object(build, "BUNDLE_TENSORFLOW", True):
-            self.assertTrue(build.should_bundle_tensorflow(None))
-        with patch.object(build, "BUNDLE_TENSORFLOW", "auto"):
-            self.assertTrue(build.should_bundle_tensorflow(None))
+        model = Path("yamnet.onnx")
+        self.assertTrue(build.should_bundle_tensorflow(None, "auto"))
+        self.assertFalse(build.should_bundle_tensorflow(model, "auto"))
+        with self.assertRaisesRegex(RuntimeError, "no verified ONNX"):
+            build.should_bundle_tensorflow(None, False)
+        self.assertFalse(build.should_bundle_tensorflow(model, False))
+        self.assertTrue(build.should_bundle_tensorflow(None, True))
+        self.assertTrue(build.should_bundle_tensorflow(model, True))
 
     def test_stage_project_does_not_copy_local_build_artifacts(self):
         repo, stage = self.root / "repo", self.root / "stage"
@@ -422,6 +457,24 @@ class BuildTests(unittest.TestCase):
         self.assertFalse(workspaces[0].exists())
         for name in ("build", ".venv", "AudioSimilarityGrouper.spec", ".pytest_cache"):
             self.assertFalse((repo / name).exists())
+
+    def test_auto_fallback_installs_tensorflow_if_conversion_fails(self):
+        repo = self.fake_checkout()
+
+        def compile(command, *, cwd, env):
+            self.assertIn("tensorflow>=2.15", command)
+            self.assertIn("kagglehub>=0.2", command)
+            self.assertIn("--_compile", command)
+            exe = build.built_executable(cwd)
+            exe.parent.mkdir(parents=True)
+            exe.write_bytes(b"mock TensorFlow distribution")
+
+        with patch.object(build, "ROOT", repo), patch.object(build, "temporary_build_cache_directory", return_value=self.cache), \
+             patch.object(build, "ensure_uv", return_value="uv"), patch.object(build, "prepare_onnx_model", return_value=None), \
+             patch.object(build, "checked_run", side_effect=compile), patch.object(build, "BUNDLE_TENSORFLOW", "auto"), \
+             patch.object(sys, "argv", ["build.py"]):
+            self.assertEqual(build.main(), 0)
+        self.assertEqual(build.built_executable(repo).read_bytes(), b"mock TensorFlow distribution")
 
     def test_failed_build_cleans_workspace_without_touching_previous_distribution(self):
         repo = self.fake_checkout()

@@ -2,10 +2,9 @@
 # CUSTOMIZABLE TEMPLATE REPOSITORY VARIABLES
 #
 environment:
-  APP_DIR_NAME: "AudioSimilarityGrouper"   # build.py APP_EXE_NAME: dist\<this>\<this>.exe
-  PYTHON: "C:\\Python312-x64"              # 64-bit Python 3.12 (installed with Chocolatey if the image lacks it).
+  APP_DIR_NAME: "AudioSimilarityGrouper"
+  PYTHON: "C:\\Python312-x64"
   PYTHONUTF8: "1"
-  PIP_DISABLE_PIP_VERSION_CHECK: "1"
 # ------------------------------------------
 
 version: CI Build {Build}
@@ -24,44 +23,37 @@ skip_commits:
   - '*.yml'
 image: Visual Studio 2026
 
-# pip downloads, the KaggleHub model download and the converted ONNX model survive between builds. The ONNX
-# model is reused by build.py while its metadata matches, so TensorFlow is only installed and run when
-# tools\convert_yamnet_to_onnx.py changes (or the cache is cleared).
+# Cache only the build-specific TEMP directories; the model cache key also
+# includes the converter contents and the model identifier.
 cache:
-  - '%LOCALAPPDATA%\pip\Cache'
-  - '%USERPROFILE%\.cache\kagglehub -> tools\convert_yamnet_to_onnx.py'
-  - 'assets\yamnet.onnx -> tools\convert_yamnet_to_onnx.py'
-  - 'assets\yamnet.onnx.json -> tools\convert_yamnet_to_onnx.py'
+  - '%TEMP%\AudioSimilarityGrouper\uv\cache -> requirements.txt, requirements-dev.txt, build.py'
+  - '%TEMP%\AudioSimilarityGrouper\models -> tools\convert_yamnet_to_onnx.py'
+  - '%TEMP%\AudioSimilarityGrouper\kagglehub -> tools\convert_yamnet_to_onnx.py'
 
 install:
   - ps: |
       if (-not (Test-Path "$env:PYTHON\python.exe")) {
           choco install python312 --no-progress -y --params "/InstallDir:$env:PYTHON"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       }
       & "$env:PYTHON\python.exe" --version
-      # FFmpeg creates the test files of the formats decoded through it (16 tests are skipped without it).
-      if (-not (Get-Command ffmpeg -ErrorAction SilentlyContinue)) { choco install ffmpeg --no-progress -y }
-  - >-
-    "%PYTHON%\python.exe" -m pip install --upgrade pip
+      if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      # FFmpeg creates the reference-format test files.
+      if (-not (Get-Command ffmpeg -ErrorAction SilentlyContinue)) {
+          choco install ffmpeg --no-progress -y
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      }
 
-# build.py does everything: installs the missing packages, converts YAMNet to ONNX (verified against
-# TensorFlow), runs the test suite offscreen, compiles with PyInstaller and runs the executable's self-test.
-# Standard input is closed (< NUL), so every prompt takes its default answer: "Build anyway?" after a
-# failed test run is answered "no" and the build fails.
+# Use CMD: uv progress on stderr is not a PowerShell terminating error.
 build_script:
-  - >-
-    "%PYTHON%\python.exe" build.py < NUL
+  - cmd: '"%PYTHON%\python.exe" -B build.py < NUL'
 
 after_build:
-  # Never publish a build that fell back to bundling TensorFlow (1.7 GB): the ONNX conversion must work.
-  - >-
-    if exist "dist\%APP_DIR_NAME%\_internal\tensorflow" (echo [ERROR] TensorFlow was bundled. & exit /b 1)
-  - >-
-    7z a -r "%APPVEYOR_PROJECT_NAME%_Build_%APPVEYOR_BUILD_NUMBER%.zip" ^
-    ".\dist\%APP_DIR_NAME%"
+  - cmd: 'if exist "dist\%APP_DIR_NAME%\_internal\tensorflow" (echo [ERROR] TensorFlow was bundled. & exit /b 1)'
+  - cmd: '7z a -r "dist\%APPVEYOR_PROJECT_NAME%_Build_%APPVEYOR_BUILD_NUMBER%.zip" ".\dist\%APP_DIR_NAME%"'
 
-test: off   # The tests run inside build.py (step 5).
+test: off
 
 artifacts:
-  - path: "%APPVEYOR_PROJECT_NAME%_Build_%APPVEYOR_BUILD_NUMBER%.zip"
+  - path: 'dist\%APPVEYOR_PROJECT_NAME%_Build_%APPVEYOR_BUILD_NUMBER%.zip'
     name: "%APPVEYOR_PROJECT_NAME%"

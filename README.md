@@ -160,7 +160,7 @@ Sorting thousands of files by hand is not realistic, and sorting them by tags on
 - About 1.20 GB of free memory during the analysis with the default settings.
 - **Optional:** [FFmpeg](https://ffmpeg.org/download.html) (`ffmpeg.exe` on the `PATH`, or selected in the **Settings** tab) to analyze M4A, AAC, WMA, APE, WavPack, Musepack, TTA, AC3, MP2, MKA and M4B files.
 
-To build from source: Python 3.10 to 3.13, 64-bit (3.11 or 3.12 recommended). The first build downloads the YAMNet model from Kaggle and needs TensorFlow, at build time only.
+To build from source: [Python 3.10 or later (64-bit)](https://www.python.org/downloads/windows/) (3.11 or 3.12 recommended). On Linux, install [uv](https://docs.astral.sh/uv/) first.
 
 ## 🚀 Getting Started
 
@@ -183,31 +183,31 @@ A typical first session:
 python build.py
 ```
 
-`build.py` installs only the missing dependencies, converts YAMNet to ONNX the first time (and verifies the conversion against TensorFlow), runs the test suite, compiles the application with PyInstaller without bundling TensorFlow, and finally runs the built executable in a headless self-test mode (`AudioSimilarityGrouper.exe --self-test report.json`). The application ends up in `dist\AudioSimilarityGrouper\`.
+`build.py` prepares uv automatically on Windows x64, resolves dependencies in isolated environments, converts and verifies YAMNet against TensorFlow when needed, runs the test suite, packages the application with PyInstaller, and runs its headless self-test. The application ends up in `dist\AudioSimilarityGrouper\`, normally without TensorFlow.
+
+Build tools, caches and intermediate files are stored under `%TEMP%\AudioSimilarityGrouper` on Windows. No packages are installed into your Python installation, and no `.venv` is created in the repository.
 
 Project layout:
 
 - `src\` — the application: `main.py` (entry point) and the `audio_similarity_grouper` package.
 - `tests\` — the automated test suite (pytest and pytest-qt).
 - `tools\` — the YAMNet to ONNX conversion script used by `build.py`.
-- `assets\` — the application icon, and the converted ONNX model once `build.py` creates it.
+- `assets\` — the application icon and the optional ONNX model for source execution.
 - `.claude\skills\` — development and maintenance guide for Claude (Anthropic's AI assistant), used when working on this project with Claude Code.
 
 To run from source instead:
 
 ```bat
-pip install -r requirements.txt
-python tools\convert_yamnet_to_onnx.py --output assets\yamnet.onnx
-python src\main.py
+python build.py --prepare-model
+python build.py --run-source
 ```
 
-(The conversion needs `tensorflow`, `kagglehub`, `tf2onnx` and `onnx`, listed in `requirements-dev.txt`. Without `assets\yamnet.onnx`, the application falls back to TensorFlow if it is installed.)
+The ONNX model is prepared automatically using TensorFlow and the required conversion dependencies, without modifying your Python installation.
 
 ### 🧪 Running the tests
 
 ```bat
-pip install -r requirements-dev.txt
-python -m pytest
+python build.py --test-only
 ```
 
 The decoder and the silence trimming are verified **bit for bit** against `librosa` 0.11, used as the reference implementation, across 15 audio formats. librosa is only needed by the tests: the application does not use it.
@@ -234,6 +234,7 @@ This work relies on the following technologies, libraries or resources:
  - [SQLite](https://www.sqlite.org/)
  - [BLAKE3](https://github.com/oconnor663/blake3-py) and [xxHash](https://github.com/ifduyue/python-xxhash) (file content hashes)
  - [librosa](https://librosa.org/) (reference implementation for the tests)
+ - [uv](https://docs.astral.sh/uv/) (isolated build dependencies)
  - [PyInstaller](https://pyinstaller.org/), [pytest](https://pytest.org/) and [pytest-qt](https://github.com/pytest-dev/pytest-qt)
 
 Co-authored with [Claude Opus 5.5](https://www.anthropic.com/claude) by [Anthropic](https://www.anthropic.com/).

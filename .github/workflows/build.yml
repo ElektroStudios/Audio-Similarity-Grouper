@@ -1,9 +1,9 @@
 # ------------------------------------------
 # CUSTOMIZABLE TEMPLATE REPOSITORY VARIABLES
-# 
+#
 env:
   PYTHON_VERSION: "3.12"
-  # Project key and organization live in sonar-project.properties (sonar.projectKey, sonar.organization).
+  # Project key and organization live in sonar-project.properties.
 # ------------------------------------------
 
 name: SonarQube
@@ -18,34 +18,23 @@ jobs:
     name: Test and analyze
     runs-on: windows-latest
     env:
-      QT_QPA_PLATFORM: offscreen   # Qt windows are created off screen: no display needed on the runner.
+      QT_QPA_PLATFORM: offscreen
       PYTHONUTF8: "1"
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
         with:
-          fetch-depth: 0  # Shallow clones should be disabled for a better relevancy of analysis
+          fetch-depth: 0
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
           python-version: ${{ env.PYTHON_VERSION }}
           architecture: x64
-          cache: pip
-          cache-dependency-path: |
-            requirements.txt
-            requirements-dev.txt
-      - name: Install dependencies
-        shell: powershell
-        run: |
-          python -m pip install --upgrade pip
-          # Run time + test tools only: TensorFlow, tf2onnx and PyInstaller are not needed to test or analyze.
-          python -m pip install -r requirements.txt "pytest>=8.0" "pytest-qt>=4.4" "pytest-cov>=5.0" "librosa>=0.11,<0.12"
       - name: Run tests with coverage
-        shell: powershell
-        run: |
-          # The test that needs assets/yamnet.onnx is skipped: the model is created by build.py, not committed.
-          python -m pytest -q --cov=src --cov-branch --cov-report=xml:coverage.xml
+        shell: cmd
+        # No model conversion, TensorFlow, PyInstaller or global pip installation.
+        run: python -B build.py --test-only --coverage
       - name: SonarQube Cloud scan
-        if: ${{ always() }}  # Analyze the code even when a test fails (the failing step still fails the job).
+        if: ${{ always() }}
         uses: SonarSource/sonarqube-scan-action@v6
         env:
           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}

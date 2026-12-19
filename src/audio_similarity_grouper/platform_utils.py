@@ -416,5 +416,10 @@ def package_version(dist: str, module: str | None = None) -> str | None:
     try:
         return importlib.metadata.version(dist)
     except importlib.metadata.PackageNotFoundError:
+        if dist == "PySide6":
+            try:
+                return importlib.metadata.version("PySide6-Essentials")
+            except importlib.metadata.PackageNotFoundError:
+                pass
         mod = sys.modules.get(module or dist)
         return getattr(mod, "__version__", None) if mod is not None else None

@@ -19,6 +19,8 @@ What it does (no Python knowledge required):
   7. Runs the built executable in headless self-test mode (decoding, inference, clustering, Qt plugins),
      reports the distribution size and publishes the application to 'dist'.
 
+Optional --compact enables model-specific ONNX Runtime and lean scientific packaging.
+
 Build caches and intermediate files are stored in the system temporary directory
 (%TEMP%\\AudioSimilarityGrouper on Windows), without creating a .venv in the repository.
 """
@@ -69,7 +71,7 @@ EXCLUDED_MODULES = [
 ]
 TENSORFLOW_MODULES = ["tensorflow", "tensorboard", "keras", "tf_keras", "tensorflow_hub", "kagglehub", "h5py",
                       "grpc", "ml_dtypes", "opt_einsum", "flatbuffers"]
-METADATA_PACKAGES = ["PySide6", "numpy", "scikit-learn", "soundfile", "soxr", "onnxruntime", "blake3", "xxhash"]
+METADATA_PACKAGES = ["PySide6-Essentials", "numpy", "scikit-learn", "soundfile", "soxr", "onnxruntime", "blake3", "xxhash"]
 PRUNE_UNUSED_QT_FILES = True
 PRUNE_QT_PATTERNS = [
     "plugins/platforminputcontexts/*virtualkeyboard*", "plugins/imageformats/*qpdf*", "translations",
@@ -438,7 +440,7 @@ def run_tests() -> None:
         print("  [WARN] Continuing despite the failed tests.")
 
 
-def build(icon: Path, onnx_model: Path | None) -> Path:
+def build(icon: Path, onnx_model: Path | None, *, scientific_excludes=()) -> Path:
     bundle_tf = should_bundle_tensorflow(onnx_model, BUNDLE_TENSORFLOW)
     banner(6, f"Compiling with PyInstaller ({'--onefile' if BUILD_ONEFILE else '--onedir'}, "
               f"{'WITH TensorFlow' if bundle_tf else 'ONNX Runtime, without TensorFlow'})")
@@ -458,7 +460,7 @@ def build(icon: Path, onnx_model: Path | None) -> Path:
         cmd += ["--collect-binaries", "_soundfile_data", "--collect-data", "_soundfile_data"]
     for dist in METADATA_PACKAGES:
         cmd += ["--copy-metadata", dist]
-    excluded = list(EXCLUDED_MODULES)
+    excluded = list(EXCLUDED_MODULES) + list(scientific_excludes)
     if bundle_tf:
         cmd += ["--hidden-import", "tensorflow", "--hidden-import", "kagglehub", "--collect-all", "kagglehub", "--collect-data", "tensorflow"]
     else:
@@ -475,6 +477,8 @@ def build(icon: Path, onnx_model: Path | None) -> Path:
         prune_windows_native_files(exe.parent)
     else:
         prune_unused_qt_files(exe)
+    if not BUILD_ONEFILE:
+        prune_scientific_build_data(exe.parent)
     return exe
 
 
@@ -637,10 +641,52 @@ def prune_windows_native_files(bundle: Path) -> None:
     print(f"  [OK] Removed {len(removed):,} optional/duplicate files ({format_size(freed)}).")
 
 
+def prune_scientific_build_data(bundle: Path) -> None:
+    """Remove explicitly identified build files and unused example/test data.
+
+    PyInstaller hooks may collect these as data even when the corresponding
+    Python modules are excluded. Never remove executable extensions, shared
+    libraries, wheel metadata or license/notice files here.
+    """
+    internal = bundle / "_internal"
+    build_suffixes = {".lib", ".pyx", ".pxd", ".pxi", ".tp", ".h", ".hpp",
+                      ".c", ".cpp", ".in", ".pyi"}
+    fixture_suffixes = {".csv", ".gz", ".arff", ".rst", ".jpg", ".jpeg", ".png", ".txt"}
+    removed, freed = 0, 0
+    for package in ("sklearn", "scipy", "numpy"):
+        root = internal / package
+        if not root.is_dir() or root.is_symlink():
+            continue
+        for path in sorted(root.rglob("*")):
+            if not path.is_file() or path.is_symlink():
+                continue
+            relative = path.relative_to(root)
+            parts = tuple(part.lower() for part in relative.parts)
+            name = parts[-1]
+            # Preserve legal notices, and anything inside a license directory.
+            if any(part.startswith(("license", "licence", "copying", "notice", "copyright"))
+                   or part == "sboms" for part in parts):
+                continue
+            source = name == "meson.build" or path.suffix.lower() in build_suffixes
+            fixture = (package == "sklearn" and parts[0] == "datasets" and len(parts) >= 3
+                       and (parts[1] in {"data", "descr", "images"} or parts[1:3] == ("tests", "data"))
+                       and path.suffix.lower() in fixture_suffixes and not name.startswith("readme"))
+            if source or fixture:
+                size = path.stat().st_size
+                path.unlink()
+                removed += 1
+                freed += size
+                print(f"  [PRUNE DATA] {path.relative_to(bundle)} ({format_size(size)})")
+        for path in sorted(root.rglob("*"), key=lambda p: len(p.parts), reverse=True):
+            if path.is_dir() and not path.is_symlink() and not any(path.iterdir()):
+                path.rmdir()
+    print(f"  [SCIENCE DATA] Removed {removed:,} build/example/test files ({format_size(freed)}).", flush=True)
+
+
 def print_dependency_versions() -> None:
     from importlib.metadata import PackageNotFoundError, version
 
-    for name in (*METADATA_PACKAGES, "PySide6-Essentials", "PySide6-Addons", "shiboken6", "scipy",
+    for name in (*METADATA_PACKAGES, "PySide6", "PySide6-Addons", "shiboken6", "scipy",
                  "PyInstaller", "pyinstaller-hooks-contrib"):
         try:
             print(f"  [VERSION] {name}=={version(name)}")
@@ -670,10 +716,12 @@ def prune_unused_qt_files(exe: Path) -> None:
         print(f"  [OK] Removed {len(removed):,} unused Qt file(s)/folder(s), {format_size(freed)}.")
 
 
-def self_test(exe: Path, *, bundle_tf: bool) -> None:
+def self_test(exe: Path, *, bundle_tf: bool, clustering_reference=None, required=False) -> None:
     banner(7, "Self-test of the built executable (headless)")
-    if RUN_SELF_TEST_AFTER_BUILD:
+    if RUN_SELF_TEST_AFTER_BUILD or required:
         env = dict(os.environ)
+        if clustering_reference is not None:
+            env.update(OMP_NUM_THREADS="1", OPENBLAS_NUM_THREADS="1", MKL_NUM_THREADS="1")
         if os.name != "nt" and not env.get("DISPLAY") and not env.get("WAYLAND_DISPLAY"):
             env["QT_QPA_PLATFORM"] = "offscreen"
         with tempfile.TemporaryDirectory(prefix="asg-selftest-") as temp:
@@ -695,22 +743,105 @@ def self_test(exe: Path, *, bundle_tf: bool) -> None:
             print("  [WARN] TensorFlow was bundled unexpectedly.")
         if code or not report["ok"]:
             raise RuntimeError("Built executable failed its self-test.")
+        if clustering_reference is not None:
+            actual = next((c["detail"] for c in report["checks"] if c["name"] ==
+                           "Clustering (K-Means, Mini-Batch, Silhouette)"), None)
+            if actual != clustering_reference:
+                raise RuntimeError("Frozen clustering results differ from the unmodified scientific packages.")
+            print("  [OK] Frozen scientific results match the reference.")
     else:
         print("  [SKIP] RUN_SELF_TEST_AFTER_BUILD = False")
     size, files, folders = (exe.stat().st_size, 1, 0) if BUILD_ONEFILE else folder_stats(exe.parent)
     print(f"\n  Output size: {format_size(size)} ({files:,} files, {folders:,} folders)")
 
 
-def compile_stage() -> None:
+def scientific_exclusions() -> tuple[list[str], dict]:
+    """Probe the resolved libraries in clean processes, before excluding optional APIs."""
+    from tools.probe_scientific import select_candidates
+
+    script = ROOT / "tools/probe_scientific.py"
+    env = dict(os.environ, OMP_NUM_THREADS="1", OPENBLAS_NUM_THREADS="1", MKL_NUM_THREADS="1")
+    with tempfile.TemporaryDirectory(prefix="scientific-") as temp:
+        baseline, blocked = Path(temp) / "baseline.json", Path(temp) / "blocked.json"
+        checked_run([sys.executable, "-B", script, baseline], env=env)
+        reference = json.loads(baseline.read_text(encoding="utf-8"))
+        candidates = select_candidates(reference["loaded"])
+        checked_run([sys.executable, "-B", script, blocked, "--exclude", *candidates], env=env)
+        comparison = json.loads(blocked.read_text(encoding="utf-8"))
+        if reference["result"] != comparison["result"]:
+            raise RuntimeError("Scientific exclusion probe changed the clustering results.")
+    print("  [SCIENCE] Validated optional exclusions: " + ", ".join(candidates), flush=True)
+    return candidates, reference["result"]
+
+
+def bundle_inventory(bundle: Path) -> None:
+    """Report actual disk usage; do not make size a publication criterion."""
+    groups = {}
+    largest = []
+    for path in bundle.rglob("*"):
+        if not path.is_file():
+            continue
+        relative = path.relative_to(bundle)
+        parts = relative.parts
+        if len(parts) > 1 and parts[0] == "_internal":
+            parts = parts[1:]
+        name = parts[0].lower()
+        if len(parts) > 1:
+            group = name.split(".libs", 1)[0].split("-", 1)[0]
+        elif name.startswith(("qt6", "pyside6", "shiboken6")):
+            group = "pyside6"
+        elif name.startswith("libscipy_openblas"):
+            group = "blas (root)"
+        else:
+            group = "other/root binaries"
+        size = path.stat().st_size
+        groups[group] = groups.get(group, 0) + size
+        largest.append((size, str(relative)))
+    print("\n  Deployment inventory (uncompressed):", flush=True)
+    for name, size in sorted(groups.items(), key=lambda item: (-item[1], item[0])):
+        if size >= 1024**2:
+            print(f"    {name:<30} {format_size(size):>12}")
+    print("  Largest files:")
+    for size, name in sorted(largest, reverse=True)[:15]:
+        print(f"    {format_size(size):>12}  {name}")
+
+
+def compile_stage(*, lean_scientific=False, reduced_onnxruntime=False) -> None:
     if sys.prefix == sys.base_prefix or os.environ.get("ASG_BUILD_STAGE") != str(ROOT):
         raise RuntimeError("Internal compilation stage requires the temporary isolated build workspace.")
     model, _ = existing_onnx_model(ROOT / ONNX_MODEL_PATH, default_model_id(ROOT))
     icon = ensure_icon()
     print_dependency_versions()
+    print(f"  [BUILD MODE] ONNX Runtime: {'reduced (verification required)' if reduced_onnxruntime else 'standard / fallback policy'}; "
+          f"scientific module exclusions: {'enabled' if lean_scientific else 'disabled'}; "
+          f"scientific build-data cleanup: {'disabled (onefile)' if BUILD_ONEFILE else 'enabled'}", flush=True)
+    runtime_info = None
+    if reduced_onnxruntime:
+        from tools import build_reduced_onnxruntime as reduced
+        if model is None or BUILD_ONEFILE:
+            raise RuntimeError("A reduced runtime requires a verified ONNX model and an onedir build.")
+        runtime_info = reduced.load_manifest(ROOT)
+        reduced.verify_installed(model, ROOT)
+        # The wheel has already passed the official-runtime embedding comparison.
+        # Keep it even if a later app test, freezer or distribution step fails.
+        cache_root = os.environ.get("ASG_REDUCED_RUNTIME_CACHE")
+        if cache_root:
+            try:
+                reduced.publish_cache(ROOT, Path(cache_root))
+                print("  [ORT] Verified wheel cached before application packaging.", flush=True)
+            except OSError as exc:
+                print(f"  [WARN] Could not cache the verified reduced wheel: {exc}", flush=True)
+    exclusions, clustering_reference = scientific_exclusions() if lean_scientific else ([], None)
     run_tests()
-    exe = build(icon, model)
+    exe = build(icon, model, scientific_excludes=exclusions) if lean_scientific else build(icon, model)
+    if runtime_info is not None:
+        reduced.verify_native_files(exe.parent / "_internal", runtime_info)
+        print("  [ORT] Packaged reduced runtime binary hashes verified.", flush=True)
     bundle_tf = should_bundle_tensorflow(model, BUNDLE_TENSORFLOW)
-    self_test(exe, bundle_tf=bundle_tf)
+    self_test(exe, bundle_tf=bundle_tf, clustering_reference=clustering_reference,
+              required=lean_scientific or reduced_onnxruntime)
+    if not BUILD_ONEFILE:
+        bundle_inventory(exe.parent)
 
 
 def publish_distribution(stage: Path, root: Path) -> Path:
@@ -778,13 +909,22 @@ def main() -> int:
     modes.add_argument("--_compile", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--coverage", action="store_true", help="Write coverage.xml (requires --test-only).")
     parser.add_argument("--model-from", type=Path, help="Reuse an existing verified yamnet.onnx and its adjacent JSON, byte for byte.")
+    parser.add_argument("--compact", action="store_true", help="Use both reduced ONNX Runtime and lean scientific packaging (Windows x64, experimental).")
+    parser.add_argument("--reduced-onnxruntime", action="store_true", help="Build and verify a model-specific ONNX Runtime wheel (Windows x64, experimental).")
+    parser.add_argument("--lean-scientific", action="store_true", help="Probe and exclude optional SciPy/scikit-learn modules from the frozen app (experimental).")
     args = parser.parse_args()
+    reduce_ort = args.compact or args.reduced_onnxruntime
+    lean_science = args.compact or args.lean_scientific
+    if (reduce_ort or lean_science) and (args.test_only or args.prepare_model or args.run_source):
+        parser.error("Compact packaging options require a distribution build.")
+    if reduce_ort and (not uv_bootstrap_supported() or BUILD_ONEFILE):
+        parser.error("Reduced ONNX Runtime requires Windows x64 and an onedir build.")
     if args.coverage and not args.test_only:
         parser.error("--coverage requires --test-only")
     if args.model_from is not None and (args.test_only or args.run_source or args._compile):
         parser.error("--model-from is only available for builds and --prepare-model")
     if args._compile:
-        compile_stage()
+        compile_stage(lean_scientific=lean_science, reduced_onnxruntime=reduce_ort)
         return 0
     check_python()
     cache_root = temporary_build_cache_directory()
@@ -822,6 +962,8 @@ def main() -> int:
             print(f"  [OK] Exported verified model to {ROOT / ONNX_MODEL_PATH}")
             return 0
         bundle_tf = should_bundle_tensorflow(model, BUNDLE_TENSORFLOW)
+        if (reduce_ort or lean_science) and bundle_tf:
+            raise RuntimeError("Compact packaging requires a verified ONNX model without TensorFlow.")
         packages = list(BUILD_PACKAGES)
         if RUN_TESTS_BEFORE_BUILD:
             packages.extend(TEST_PACKAGES)
@@ -829,10 +971,36 @@ def main() -> int:
             if model is None:
                 print("  [WARN] No verified ONNX model is available; building with TensorFlow instead.")
             packages.extend(["tensorflow>=2.15", "kagglehub>=0.2"])
+        compile_command = ["python", "-B", stage / "build.py", "--_compile"]
+        if reduce_ort:
+            from tools import build_reduced_onnxruntime as reduced
+            if bundle_tf or model is None:
+                raise RuntimeError("A reduced ONNX Runtime build requires a verified YAMNet ONNX model, without TensorFlow.")
+            # Resolve the reference from the normal runtime requirements, not from a fixed ORT version.
+            reference_packages = ["onnx", *TEST_PACKAGES] if RUN_TESTS_BEFORE_BUILD else ["onnx"]
+            checked_run(uv_command(uv, sys.executable, stage / "requirements.txt", reference_packages,
+                                   ["python", "-B", stage / "tools/build_reduced_onnxruntime.py",
+                                    "--model", model, "--stage", stage, "--cache", cache_root,
+                                    "--uv", uv, "--python", sys.executable, "--uv-cache", cache_root / "uv/cache"],
+                                   cache_root / "uv/cache"), cwd=stage, env=env)
+            info = reduced.load_manifest(stage)
+            # The wheel is a direct requirement. Match the reference NumPy version in this build only.
+            packages.extend([str(stage / info["wheel"]), "numpy==" + info["numpy_version"]])
+            compile_command.append("--reduced-onnxruntime")
+            env["ASG_REDUCED_RUNTIME_CACHE"] = str(cache_root)
+        if lean_science:
+            compile_command.append("--lean-scientific")
         env["ASG_BUILD_STAGE"] = str(stage.resolve())
         checked_run(uv_command(uv, sys.executable, stage / "requirements.txt", packages,
-                               ["python", "-B", stage / "build.py", "--_compile"], cache_root / "uv/cache"),
-                    cwd=stage, env=env)
+                               compile_command, cache_root / "uv/cache"), cwd=stage, env=env)
+        if not BUILD_ONEFILE:
+            previous = built_executable(ROOT)
+            if previous.is_file():
+                before = folder_stats(previous.parent)[0]
+                after = folder_stats(built_executable(stage).parent)[0]
+                if before:
+                    print(f"  Previous deployment: {format_size(before)} | Candidate: {format_size(after)} | "
+                          f"Change: {(after - before) / before * 100:+.1f}%")
         exe = publish_distribution(stage, ROOT)
     banner(None, "BUILD SUCCEEDED")
     print(f"  Executable: {exe}")

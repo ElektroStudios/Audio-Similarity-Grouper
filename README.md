@@ -185,13 +185,21 @@ python build.py
 
 `build.py` prepares uv automatically on Windows x64, resolves dependencies in isolated environments, converts and verifies YAMNet against TensorFlow when needed, runs the test suite, packages the application with PyInstaller, and runs its headless self-test. The application ends up in `dist\AudioSimilarityGrouper\`, normally without TensorFlow.
 
+For experimental compact packaging on Windows x64 (requires Git and Visual Studio C++ build tools):
+
+```bat
+python build.py --compact
+```
+
+This builds a reduced ONNX Runtime and probes optional SciPy/scikit-learn exclusions without modifying YAMNet. Use `--reduced-onnxruntime` or `--lean-scientific` to test either optimization separately.
+
 Build tools, caches and intermediate files are stored under `%TEMP%\AudioSimilarityGrouper` on Windows. No packages are installed into your Python installation, and no `.venv` is created in the repository.
 
 Project layout:
 
 - `src\` — the application: `main.py` (entry point) and the `audio_similarity_grouper` package.
 - `tests\` — the automated test suite (pytest and pytest-qt).
-- `tools\` — the YAMNet to ONNX conversion script used by `build.py`.
+- `tools\` — model conversion, embedding comparison and build utilities.
 - `assets\` — the application icon and the optional ONNX model for source execution.
 - `.claude\skills\` — development and maintenance guide for Claude (Anthropic's AI assistant), used when working on this project with Claude Code.
 

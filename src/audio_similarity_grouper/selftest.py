@@ -167,19 +167,50 @@ def _check_inference() -> dict:
 
 
 def _check_clustering() -> dict:
+    """Exercise the actual production paths and report a deterministic fingerprint."""
+    import hashlib
+    import importlib
     import numpy as np
-    from sklearn.cluster import KMeans, MiniBatchKMeans
-    from sklearn.metrics import silhouette_score
+    import sklearn
+    from threadpoolctl import threadpool_limits
+    from .clustering import (NORMALIZATION_L2, NORMALIZATION_STANDARD, ENGINE_FULL, ENGINE_MINIBATCH,
+                             assignment_confidence, evaluate_k_range, fit_kmeans,
+                             normalize_feature_matrix, rank_auto_k)
 
     rng = np.random.default_rng(0)
-    data = np.concatenate([rng.normal(c, 0.1, (40, 16)) for c in (0, 3, 6)]).astype(np.float32)
-    labels = KMeans(n_clusters=3, n_init=3, random_state=0).fit_predict(data)
-    mb = MiniBatchKMeans(n_clusters=3, n_init=3, random_state=0, batch_size=64).fit_predict(data)
-    score = float(silhouette_score(data, labels))
-    if score < 0.8 or len(set(mb.tolist())) != 3:
-        raise RuntimeError(f"Unexpected clustering result (silhouette {score:.3f}).")
-    import sklearn
-    return {"scikit_learn": sklearn.__version__, "silhouette": round(score, 4)}
+    # Positive, directionally separated groups exercise both standard and L2 normalization.
+    centers = np.full((3, 1024), 0.1, dtype=np.float32)
+    for i, indices in enumerate(np.array_split(np.arange(1024), 3)):
+        centers[i, indices] = 5.0
+    data = np.concatenate([rng.normal(center, 0.05, (40, 1024)) for center in centers]).astype(np.float32)
+    digest = hashlib.sha256()
+    scores = []
+    # Load native modules before limiting threads; otherwise newly loaded OpenMP
+    # libraries could run with their default thread count in the reference probe.
+    for module in ("sklearn.cluster", "sklearn.metrics", "sklearn.preprocessing"):
+        importlib.import_module(module)
+    with threadpool_limits(limits=1):
+        for method in (NORMALIZATION_L2, NORMALIZATION_STANDARD):
+            normalized, _ = normalize_feature_matrix(data, method)
+            labels, distances = fit_kmeans(normalized, 3, n_init=3)
+            confidence, runner_up = assignment_confidence(distances, labels)
+            if (len(set(labels.tolist())) != 3 or not np.isfinite(distances).all()
+                    or not np.isfinite(confidence).all() or np.any(runner_up == labels)):
+                raise RuntimeError(f"Unexpected grouping result ({method}).")
+            for values in (normalized, labels, distances, confidence, runner_up):
+                digest.update(np.ascontiguousarray(values).tobytes())
+            for engine in (ENGINE_FULL, ENGINE_MINIBATCH):
+                for sample in (0, 60):
+                    result = evaluate_k_range(normalized, [2, 3, 4], engine=engine,
+                                              n_init=3, batch_size=64, sample_size=sample)
+                    ranked, elbow = rank_auto_k(result)
+                    best = ranked[0]
+                    if best.k != 3 or not np.isfinite(best.silhouette) or best.silhouette <= 0:
+                        raise RuntimeError(f"Unexpected Auto-K result ({method}, {engine}, sample={sample}).")
+                    scores.append(best.silhouette)
+                    digest.update(repr((elbow, [(r.k, r.silhouette, r.inertia) for r in ranked])).encode('ascii'))
+    return {"scikit_learn": sklearn.__version__, "silhouette": round(min(scores), 4),
+            "result_sha256": digest.hexdigest()}
 
 
 def _check_sqlite(tmp_dir: Path) -> dict:

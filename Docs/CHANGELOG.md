@@ -1,6 +1,13 @@
 # Audio Similarity Grouper Change Log 📋
 
-## v1.0.1 *(current)* 🆕
+## v1.0.2 *(current)* 🆕
+
+#### 🌟 Improvements
+
+ - Reduced build dependencies to PySide6 Essentials. Added optional compact packaging with a model-specific ONNX Runtime wheel and validated SciPy/scikit-learn module exclusions, without modifying YAMNet or the clustering algorithms. The build reports deployment sizes and validates the reduced runtime against the official runtime's embeddings.
+ - Remove unused scientific-library build files and scikit-learn example/test data from onedir deployments, and explicitly report whether compact runtime and scientific exclusions are enabled.
+
+## v1.0.1
 
 #### 🌟 Improvements
 

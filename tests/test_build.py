@@ -36,6 +36,32 @@ class BuildTests(unittest.TestCase):
             "source_model_id": model_id, "max_rel_diff": diff, "min_cosine": cosine}), encoding="utf-8")
         return file
 
+    def test_scientific_build_data_cleanup_is_scoped_and_preserves_runtime_files(self):
+        bundle = self.root / "bundle"
+        internal = bundle / "_internal"
+        remove = ("sklearn/cluster/_k_means_lloyd.cp311-win_amd64.lib",
+                  "sklearn/cluster/_k_means_lloyd.pyx", "sklearn/cluster/meson.build",
+                  "sklearn/datasets/data/iris.csv", "sklearn/datasets/descr/iris.rst",
+                  "sklearn/datasets/images/flower.jpg",
+                  "sklearn/datasets/tests/data/openml/id_1/data.arff.gz",
+                  "scipy/linalg/example.pxd", "numpy/example.h")
+        keep = ("sklearn/cluster/_k_means_lloyd.cp311-win_amd64.pyd",
+                "sklearn/datasets/_svmlight_format_fast.cp311-win_amd64.pyd",
+                "sklearn/datasets/data/LICENSE.txt", "sklearn/datasets/images/README.txt",
+                "sklearn/utils/runtime.dat", "sklearn/utils/unknown.json",
+                "sklearn/.libs/vcomp140.dll", "scipy.libs/libscipy_openblas.dll",
+                "numpy.libs/libscipy_openblas64.dll", "scikit_learn-1.9.1.dist-info/METADATA",
+                "assets/yamnet.onnx", "onnxruntime/capi/onnxruntime.dll", "unrelated/example.lib")
+        for name in remove + keep:
+            target = internal / name
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(b"data")
+        build.prune_scientific_build_data(bundle)
+        self.assertTrue(all(not (internal / name).exists() for name in remove))
+        self.assertTrue(all((internal / name).read_bytes() == b"data" for name in keep))
+        build.prune_scientific_build_data(bundle)
+        self.assertTrue(all((internal / name).exists() for name in keep))
+
     def test_build_cache_root_uses_system_temp(self):
         with patch.object(build.tempfile, "gettempdir", return_value=str(self.root)):
             self.assertEqual(build.temporary_build_cache_directory(), self.root / "AudioSimilarityGrouper")
@@ -266,6 +292,30 @@ class BuildTests(unittest.TestCase):
             build.compile_stage()
         self.assertIn("Output size: 350.0 MiB", str(output.call_args_list))
 
+    def test_verified_runtime_is_cached_before_later_application_failure(self):
+        from tools import build_reduced_onnxruntime as reduced
+        phases = []
+        with patch.dict(os.environ, {"ASG_BUILD_STAGE": str(build.ROOT),
+                                    "ASG_REDUCED_RUNTIME_CACHE": str(self.cache)}), \
+             patch.object(sys, "prefix", "isolated-env"), \
+             patch.object(build, "default_model_id", return_value="test"), \
+             patch.object(build, "existing_onnx_model", return_value=(Path("yamnet.onnx"), {})), \
+             patch.object(build, "ensure_icon"), patch.object(build, "print_dependency_versions"), \
+             patch.object(build, "BUILD_ONEFILE", False), \
+             patch.object(reduced, "load_manifest", return_value={}), \
+             patch.object(reduced, "verify_installed", side_effect=lambda *a: phases.append("verified")) as verify, \
+             patch.object(reduced, "publish_cache", side_effect=lambda *a: phases.append("cached")) as cache, \
+             patch.object(build, "run_tests", side_effect=RuntimeError("application test failure")):
+            with self.assertRaisesRegex(RuntimeError, "application test failure"):
+                build.compile_stage(reduced_onnxruntime=True)
+            self.assertEqual(phases, ["verified", "cached"])
+            cache.assert_called_once_with(build.ROOT, self.cache)
+            cache.reset_mock()
+            verify.side_effect = RuntimeError("embedding validation failed")
+            with self.assertRaisesRegex(RuntimeError, "embedding validation failed"):
+                build.compile_stage(reduced_onnxruntime=True)
+            cache.assert_not_called()
+
     def test_existing_uv_on_path_is_not_modified(self):
         with patch.object(build.shutil, "which", return_value="C:/Tools/uv.exe"), \
              patch.object(build.urllib.request, "urlopen") as download:
@@ -457,6 +507,60 @@ class BuildTests(unittest.TestCase):
         self.assertFalse(workspaces[0].exists())
         for name in ("build", ".venv", "AudioSimilarityGrouper.spec", ".pytest_cache"):
             self.assertFalse((repo / name).exists())
+
+    def test_compact_build_selects_verified_wheel_and_publishes_only_after_validation(self):
+        from tools import build_reduced_onnxruntime as reduced
+        repo = self.fake_checkout()
+        original = self.write_model(repo / build.ONNX_MODEL_PATH)
+        phases = []
+        wheel = "onnxruntime-1.32.0-cp311-cp311-win_amd64.whl"
+
+        def run_phase(command, *, cwd, env):
+            if str(cwd / "tools/build_reduced_onnxruntime.py") in command:
+                phases.append("official reference and native wheel")
+                self.assertIn("--model", command)
+                self.assertNotIn("--_compile", command)
+                return
+            phases.append("candidate compilation")
+            self.assertIn("--_compile", command)
+            self.assertIn("--lean-scientific", command)
+            self.assertIn("--reduced-onnxruntime", command)
+            self.assertEqual(env["ASG_REDUCED_RUNTIME_CACHE"], str(self.cache))
+            self.assertIn(str(cwd / wheel), command)
+            self.assertIn("numpy==2.3.5", command)
+            self.assertEqual((cwd / build.ONNX_MODEL_PATH).read_bytes(), original.read_bytes())
+            exe = build.built_executable(cwd)
+            exe.parent.mkdir(parents=True)
+            exe.write_bytes(b"new distribution")
+
+        with patch.object(build, "ROOT", repo), patch.object(build, "temporary_build_cache_directory", return_value=self.cache), \
+             patch.object(build, "ensure_uv", return_value="uv"), patch.object(build, "uv_bootstrap_supported", return_value=True), \
+             patch.object(build, "checked_run", side_effect=run_phase), \
+             patch.object(reduced, "load_manifest", return_value={"wheel": wheel, "numpy_version": "2.3.5"}), \
+             patch.object(reduced, "publish_cache", side_effect=lambda *a: phases.append("validated wheel cache")), \
+             patch.object(sys, "argv", ["build.py", "--compact"]):
+            self.assertEqual(build.main(), 0)
+        # Cache publication is handled inside the isolated process, immediately
+        # after numerical validation; this mock replaces that whole process.
+        self.assertEqual(phases, ["official reference and native wheel", "candidate compilation"])
+        self.assertEqual(build.built_executable(repo).read_bytes(), b"new distribution")
+
+    def test_compact_failure_does_not_publish_candidate_or_cache(self):
+        from tools import build_reduced_onnxruntime as reduced
+        repo = self.fake_checkout()
+        self.write_model(repo / build.ONNX_MODEL_PATH)
+        exe = build.built_executable(repo)
+        exe.parent.mkdir(parents=True)
+        exe.write_bytes(b"previous distribution")
+        with patch.object(build, "ROOT", repo), patch.object(build, "temporary_build_cache_directory", return_value=self.cache), \
+             patch.object(build, "ensure_uv", return_value="uv"), patch.object(build, "uv_bootstrap_supported", return_value=True), \
+             patch.object(build, "checked_run", side_effect=[None, RuntimeError("embedding validation failed")]), \
+             patch.object(reduced, "load_manifest", return_value={"wheel": "candidate.whl", "numpy_version": "2.3.5"}), \
+             patch.object(reduced, "publish_cache") as cache, patch.object(sys, "argv", ["build.py", "--compact"]):
+            with self.assertRaisesRegex(RuntimeError, "embedding validation failed"):
+                build.main()
+        cache.assert_not_called()
+        self.assertEqual(exe.read_bytes(), b"previous distribution")
 
     def test_auto_fallback_installs_tensorflow_if_conversion_fails(self):
         repo = self.fake_checkout()

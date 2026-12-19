@@ -4,13 +4,8 @@
 
 #### 🌟 Improvements
 
- - Reduced build dependencies to PySide6 Essentials. Made compact packaging the default for Windows x64 onedir builds (`--no-compact` selects conventional packaging) with a model-specific ONNX Runtime wheel and validated SciPy/scikit-learn module exclusions, without modifying YAMNet or the clustering algorithms. The build reports deployment sizes and validates the reduced runtime against the official runtime's embeddings.
- - Remove unused scientific-library build files and scikit-learn example/test data from onedir deployments, and explicitly report whether compact runtime and scientific exclusions are enabled.
-
- - Further reduce native scientific dependencies by deferring unused SciPy HiGHS imports and unrelated scikit-learn clustering estimators in validated, private staging copies. Compare clustering results against the original wheels and remove only native extensions belonging to validated exclusions.
- - Deduplicate verified MSVC wheel aliases when no early native dependency needs the root copy. Preserve the canonical runtime and wheel-local DLL, and preload the retained alias inside the application process when required.
- - Prune unused Qt image-format plugins and PySide6 build-tool SBOMs in compact deployments, retaining runtime metadata and license notices.
- - Reuse the previously verified ONNX Runtime wheel without changing its cache key, model or inference configuration.
+- Significantly reduced the application's deployment size by removing unnecessary dependencies, redundant libraries and unused resources.
+- Reduced memory consumption.
 
 ## v1.0.1
 

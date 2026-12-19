@@ -195,6 +195,8 @@ python build.py --no-compact
 
 `--compact` remains an explicit alias for the default. Use `--reduced-onnxruntime` or `--lean-scientific` alone to select only one optimization. On other platforms, conventional packaging remains the default.
 
+Compact builds may store PySide6 runtime software bills of materials (SBOMs) in `pyside6-runtime-sboms.zip` within the package metadata directory. The archive preserves the original SBOM documents; extract it for tools that require standalone SBOM files. License notices and package version metadata remain uncompressed.
+
 Build tools, caches and intermediate files are stored under `%TEMP%\AudioSimilarityGrouper` on Windows. No packages are installed into your Python installation, and no `.venv` is created in the repository.
 
 Project layout:

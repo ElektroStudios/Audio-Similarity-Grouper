@@ -759,10 +759,10 @@ def prune_scientific_build_data(bundle: Path) -> None:
 
 
 def prune_build_metadata(bundle: Path) -> None:
-    """Drop SBOMs for PySide's build tools, which are not part of this app.
+    """Drop build-tool SBOMs and losslessly archive PySide runtime SBOMs.
 
-    Preserve the runtime SBOM, all license/notice files and version metadata.
-    The wheel and its original metadata remain in the temporary uv cache.
+    Preserve all license/notice files and version metadata. The original
+    wheel and its metadata remain unchanged in the temporary uv cache.
     """
     internal = bundle / "_internal"
     removed, freed = 0, 0
@@ -773,6 +773,52 @@ def prune_build_metadata(bundle: Path) -> None:
                 path.unlink()
                 removed += 1
     print(f"  [METADATA] Removed {removed} build-tool SBOM files ({format_size(freed)}).", flush=True)
+    for metadata in sorted(internal.glob("pyside6_essentials-*.dist-info")):
+        archive_runtime_sboms(metadata)
+
+
+def archive_runtime_sboms(metadata: Path) -> None:
+    """Compress only the known runtime SBOM documents in the staged bundle.
+
+    Keep every document byte-for-byte, and retain the original layout inside
+    the archive. Never compress license files or Python package metadata.
+    Skip the optimization if compression is ineffective or verification fails.
+    """
+    sboms = metadata / "sboms"
+    if metadata.is_symlink() or sboms.is_symlink() or not sboms.is_dir():
+        return
+    version = metadata.name.removeprefix("pyside6_essentials-").removesuffix(".dist-info")
+    paths = [sboms / f"pyside6-essentials-{version}.{suffix}"
+             for suffix in ("cdx.json", "spdx", "spdx.json")]
+    paths = [path for path in paths if path.is_file() and not path.is_symlink()]
+    archive = sboms / "pyside6-runtime-sboms.zip"
+    if not paths or archive.exists() or archive.is_symlink():
+        return
+    try:
+        original_size = sum(path.stat().st_size for path in paths)
+        with tempfile.TemporaryDirectory(prefix="sboms-", dir=sboms) as work:
+            candidate = Path(work) / archive.name
+            with zipfile.ZipFile(candidate, "w", compression=zipfile.ZIP_DEFLATED,
+                                 compresslevel=9) as output:
+                for path in paths:
+                    output.write(path, arcname=path.name)
+            compressed_size = candidate.stat().st_size
+            if compressed_size >= original_size:
+                return
+            with zipfile.ZipFile(candidate) as output:
+                if output.namelist() != [path.name for path in paths] or any(
+                        output.read(path.name) != path.read_bytes() for path in paths):
+                    raise ValueError("Runtime SBOM archive does not match the source documents.")
+            # Publish the verified archive before removing any original document.
+            candidate.replace(archive)
+        for path in paths:
+            path.unlink()
+    except (OSError, ValueError, zipfile.BadZipFile, RuntimeError) as exc:
+        print(f"  [METADATA] Runtime SBOM compression incomplete: {exc}", flush=True)
+        return
+    print(f"  [METADATA] Archived {len(paths)} runtime SBOM files "
+          f"({format_size(original_size)} -> {format_size(compressed_size)}; "
+          f"saved {format_size(original_size - compressed_size)}).", flush=True)
 
 
 def print_dependency_versions() -> None:

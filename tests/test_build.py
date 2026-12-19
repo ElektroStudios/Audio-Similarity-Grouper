@@ -342,6 +342,55 @@ class BuildTests(unittest.TestCase):
         self.assertTrue(all(not p.exists() for p in removed))
         self.assertTrue(all(p.exists() for p in kept))
 
+    def test_runtime_sboms_are_archived_losslessly_without_touching_metadata(self):
+        bundle = self.root / "bundle"
+        metadata = bundle / "_internal/pyside6_essentials-6.12.1.dist-info"
+        sboms = metadata / "sboms"
+        sboms.mkdir(parents=True)
+        documents = {
+            f"pyside6-essentials-6.12.1.{suffix}": (suffix + "\n" + "component and dependency data\n" * 1000).encode()
+            for suffix in ("cdx.json", "spdx", "spdx.json")
+        }
+        for name, data in documents.items():
+            (sboms / name).write_bytes(data)
+        keep = (metadata / "METADATA", metadata / "RECORD", metadata / "LICENSE",
+                sboms / "unrecognized.json", sboms / "NOTICE")
+        for path in keep:
+            path.write_bytes(b"unchanged")
+        build.prune_build_metadata(bundle)
+        archive = sboms / "pyside6-runtime-sboms.zip"
+        self.assertLess(archive.stat().st_size, sum(map(len, documents.values())))
+        with zipfile.ZipFile(archive) as compressed:
+            self.assertEqual(set(compressed.namelist()), set(documents))
+            self.assertEqual({name: compressed.read(name) for name in documents}, documents)
+        self.assertTrue(all(not (sboms / name).exists() for name in documents))
+        self.assertTrue(all(path.read_bytes() == b"unchanged" for path in keep))
+        before = archive.read_bytes()
+        build.prune_build_metadata(bundle)
+        self.assertEqual(archive.read_bytes(), before)
+
+    def test_runtime_sbom_compression_failure_preserves_original_documents(self):
+        metadata = self.root / "pyside6_essentials-6.12.1.dist-info"
+        sboms = metadata / "sboms"
+        sboms.mkdir(parents=True)
+        document = sboms / "pyside6-essentials-6.12.1.spdx.json"
+        data = b"component data\n" * 1000
+        document.write_bytes(data)
+        with patch.object(build.zipfile.ZipFile, "read", return_value=b"invalid"):
+            build.archive_runtime_sboms(metadata)
+        self.assertEqual(document.read_bytes(), data)
+        self.assertEqual(list(sboms.iterdir()), [document])
+
+    def test_runtime_sbom_compression_skips_when_no_space_is_saved(self):
+        metadata = self.root / "pyside6_essentials-6.12.1.dist-info"
+        sboms = metadata / "sboms"
+        sboms.mkdir(parents=True)
+        document = sboms / "pyside6-essentials-6.12.1.spdx.json"
+        document.write_bytes(b"small")
+        build.archive_runtime_sboms(metadata)
+        self.assertEqual(list(sboms.iterdir()), [document])
+        self.assertEqual(document.read_bytes(), b"small")
+
     def test_scientific_overlay_is_child_process_local(self):
         env = {"PYTHONPATH": "existing", "PATH": "original"}
         self.assertEqual(build.scientific_environment(self.root, env)["PYTHONPATH"],

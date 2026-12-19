@@ -46,8 +46,10 @@ install:
       }
 
 # Use CMD: uv progress on stderr is not a PowerShell terminating error.
+# Hosted AppVeyor jobs have a 60-minute limit. Use the official ONNX Runtime
+# wheel and retain validated scientific pruning; local builds remain compact.
 build_script:
-  - cmd: '"%PYTHON%\python.exe" -B build.py < NUL'
+  - cmd: '"%PYTHON%\python.exe" -B build.py --lean-scientific < NUL'
 
 after_build:
   - cmd: 'if exist "dist\%APP_DIR_NAME%\_internal\tensorflow" (echo [ERROR] TensorFlow was bundled. & exit /b 1)'

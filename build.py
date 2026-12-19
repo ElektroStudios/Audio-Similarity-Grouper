@@ -859,7 +859,12 @@ def self_test(exe: Path, *, bundle_tf: bool, clustering_reference=None, required
     if RUN_SELF_TEST_AFTER_BUILD or required:
         env = dict(os.environ)
         if clustering_reference is not None:
-            env.update(OMP_NUM_THREADS="1", OPENBLAS_NUM_THREADS="1", MKL_NUM_THREADS="1")
+            env.update(OMP_NUM_THREADS="1", OPENBLAS_NUM_THREADS="1",
+                       OPENBLAS_DEFAULT_NUM_THREADS="1", MKL_NUM_THREADS="1")
+        if os.name == "nt":
+            # Challenge the launcher's policy rather than masking an initialization
+            # regression with an already-limited environment in the parent.
+            env.update(OPENBLAS_NUM_THREADS="8", OPENBLAS_DEFAULT_NUM_THREADS="8")
         if os.name != "nt" and not env.get("DISPLAY") and not env.get("WAYLAND_DISPLAY"):
             env["QT_QPA_PLATFORM"] = "offscreen"
         with tempfile.TemporaryDirectory(prefix="asg-selftest-") as temp:
@@ -906,7 +911,8 @@ def scientific_exclusions() -> tuple[list[str], dict, Path | None]:
     from tools.specialize_scientific import create_overlay
 
     script = ROOT / "tools/probe_scientific.py"
-    env = dict(os.environ, OMP_NUM_THREADS="1", OPENBLAS_NUM_THREADS="1", MKL_NUM_THREADS="1")
+    env = dict(os.environ, OMP_NUM_THREADS="1", OPENBLAS_NUM_THREADS="1",
+               OPENBLAS_DEFAULT_NUM_THREADS="1", MKL_NUM_THREADS="1")
     overlay = ROOT / "build-scientific"
     with tempfile.TemporaryDirectory(prefix="scientific-") as temp:
         directory = Path(temp)

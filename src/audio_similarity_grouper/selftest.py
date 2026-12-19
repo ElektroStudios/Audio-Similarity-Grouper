@@ -44,6 +44,8 @@ def run_self_test(report_path: str | None = None) -> int:
         check("Audio decoding (libsndfile + soxr)", lambda: _check_decoding(tmp_dir))
         check("Silence trimming and preprocessing", _check_preprocessing)
         check("YAMNet inference", _check_inference)
+        if sys.platform == "win32":
+            check("OpenBLAS startup thread limit", _check_openblas_threads)
         check("Clustering (K-Means, Mini-Batch, Silhouette)", _check_clustering)
         check("SQLite database", lambda: _check_sqlite(tmp_dir))
         check("File content hashes (database keys)", lambda: _check_hashes(tmp_dir))
@@ -211,6 +213,33 @@ def _check_clustering() -> dict:
                     digest.update(repr((elbow, [(r.k, r.silhouette, r.inertia) for r in ranked])).encode('ascii'))
     return {"scikit_learn": sklearn.__version__, "silhouette": round(min(scores), 4),
             "result_sha256": digest.hexdigest()}
+
+
+def _check_openblas_threads() -> dict:
+    """Check the native thread pools before the deterministic clustering test."""
+    from importlib import import_module
+    from threadpoolctl import threadpool_info
+
+    from .startup import openblas_thread_limit
+
+    limit = openblas_thread_limit()
+    if any(os.environ.get(name) != str(limit) for name in
+           ("OPENBLAS_NUM_THREADS", "OPENBLAS_DEFAULT_NUM_THREADS")):
+        raise RuntimeError("The OpenBLAS startup environment was not configured.")
+    # Ensure SciPy's own OpenBLAS DLL is loaded as well as NumPy's, before
+    # _check_clustering temporarily limits native thread pools.
+    import_module("numpy")
+    import_module("scipy.linalg")
+    pools = [pool for pool in threadpool_info() if pool.get("internal_api") == "openblas"]
+    if not pools:
+        if getattr(sys, "frozen", False):
+            raise RuntimeError("No OpenBLAS runtime detected in the built executable.")
+        return {"libraries": 0, "threads": "not applicable (no OpenBLAS runtime detected)"}
+    counts = [pool.get("num_threads") for pool in pools]
+    # A runtime may choose fewer threads on a restricted CPU affinity mask.
+    if any(not isinstance(count, int) or not 1 <= count <= limit for count in counts):
+        raise RuntimeError(f"Expected 1 to {limit} threads per OpenBLAS runtime, found {counts}.")
+    return {"libraries": len(pools), "thread_limit": limit, "threads": counts}
 
 
 def _check_sqlite(tmp_dir: Path) -> dict:

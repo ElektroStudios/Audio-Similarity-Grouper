@@ -5,7 +5,7 @@
 #### 🌟 Improvements
 
 - Significantly reduced the application's deployment size by removing unnecessary dependencies, redundant libraries and unused resources.
-- Reduced memory consumption.
+- Significantly reduced committed memory on Windows by limiting OpenBLAS to a maximum of four threads, adjusted to the number of logical processors, without limiting audio decoding workers or the inference engine.
 
 ## v1.0.1
 

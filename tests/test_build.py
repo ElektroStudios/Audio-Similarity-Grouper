@@ -440,6 +440,31 @@ class BuildTests(unittest.TestCase):
             build.prune_windows_native_files(exe.parent)
         self.assertIn("Native DLL pruning skipped", str(output.call_args_list))
 
+    def test_frozen_windows_self_test_challenges_openblas_startup_limit(self):
+        from types import SimpleNamespace
+
+        exe = self.fake_native("AudioSimilarityGrouper.exe")
+        def self_test_run(command, **kwargs):
+            env = kwargs["env"]
+            self.assertEqual(env["OPENBLAS_NUM_THREADS"], "8")
+            self.assertEqual(env["OPENBLAS_DEFAULT_NUM_THREADS"], "8")
+            self.assertEqual(env["OMP_NUM_THREADS"], "1")
+            Path(command[-1]).write_text(json.dumps({"checks": [{
+                "name": "Clustering (K-Means, Mini-Batch, Silhouette)", "ok": True,
+                "detail": {"result_sha256": "reference"}}], "ok": True}), encoding="utf-8")
+            return 0
+
+        # Replace only build.py's os binding, not the global os.name (which
+        # would break pathlib on non-Windows test hosts).
+        fake_os = SimpleNamespace(name="nt", environ=dict(os.environ))
+        with patch.object(build, "os", fake_os), \
+             patch.object(build, "run", side_effect=self_test_run), \
+             patch.object(build, "RUN_SELF_TEST_AFTER_BUILD", True), \
+             patch.object(build, "BUILD_ONEFILE", False), \
+             patch.object(build, "folder_stats", return_value=(0, 0, 0)), \
+             patch("builtins.print"):
+            build.self_test(exe, bundle_tf=False, clustering_reference={"result_sha256": "reference"})
+
     def test_successful_compile_stage_accepts_large_distribution(self):
         exe = self.fake_native("AudioSimilarityGrouper.exe")
         model = Path("yamnet.onnx")

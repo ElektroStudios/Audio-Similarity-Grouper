@@ -4,6 +4,10 @@ import sys
 from pathlib import Path
 
 if os.name == "nt" and getattr(sys, "frozen", False):
+    # Run before other runtime hooks can import native scientific libraries.
+    from audio_similarity_grouper.startup import configure_openblas_threads
+
+    configure_openblas_threads()
     # Keep handles alive for the process lifetime, not just the runtime hook.
     _handles = []
     _internal = Path(sys._MEIPASS)

@@ -28,6 +28,7 @@ image: Visual Studio 2026
 cache:
   - '%TEMP%\AudioSimilarityGrouper\uv\cache -> requirements.txt, requirements-dev.txt, build.py'
   - '%TEMP%\AudioSimilarityGrouper\models -> tools\convert_yamnet_to_onnx.py'
+  - '%TEMP%\AudioSimilarityGrouper\ort-wheels -> tools\build_reduced_onnxruntime.py'
   - '%TEMP%\AudioSimilarityGrouper\kagglehub -> tools\convert_yamnet_to_onnx.py'
 
 install:

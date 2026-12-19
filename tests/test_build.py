@@ -255,6 +255,127 @@ class BuildTests(unittest.TestCase):
         self.assertTrue(all(not path.exists() for path in extras))
         self.assertTrue(all(path.is_file() for path in kept))
 
+    def test_compact_msvc_alias_deduplication_preserves_canonical_and_wheel_local(self):
+        exe = self.fake_native("AudioSimilarityGrouper.exe")
+        canonical = self.fake_native("_internal/msvcp140.dll", b"identical MSVC")
+        alias = self.fake_native("_internal/msvcp140-hash.dll", b"identical MSVC")
+        local = self.fake_native("_internal/numpy.libs/msvcp140-hash.dll", b"identical MSVC")
+        external = self.fake_native("_internal/sklearn/consumer.pyd")
+        graph = {p: set() for p in (exe, canonical, alias, local, external)}
+        graph[external] = {alias.name}
+        with patch.object(build, "native_imports", side_effect=graph.__getitem__):
+            build.prune_windows_native_files(exe.parent, compact=True)
+        self.assertFalse(alias.exists())
+        self.assertTrue(canonical.exists())
+        self.assertTrue(local.exists())
+        manifest = alias.parent / build.NATIVE_ALIAS_MANIFEST
+        self.assertEqual(json.loads(manifest.read_text()), ["numpy.libs/msvcp140-hash.dll"])
+
+    def test_msvc_alias_kept_when_an_early_dependency_imports_it(self):
+        exe = self.fake_native("AudioSimilarityGrouper.exe")
+        canonical = self.fake_native("_internal/msvcp140.dll", b"identical MSVC")
+        alias = self.fake_native("_internal/msvcp140-hash.dll", b"identical MSVC")
+        local = self.fake_native("_internal/numpy.libs/msvcp140-hash.dll", b"identical MSVC")
+        early = self.fake_native("_internal/helper.dll")
+        nested = self.fake_native("_internal/helper/sub.dll")
+        graph = {p: set() for p in (exe, canonical, alias, local, early, nested)}
+        graph[early] = {nested.name}
+        graph[nested] = {alias.name}
+        with patch.object(build, "native_imports", side_effect=graph.__getitem__):
+            build.prune_windows_native_files(exe.parent, compact=True)
+        self.assertTrue(alias.exists())
+        self.assertTrue(canonical.exists())
+        self.assertTrue(local.exists())
+        self.assertFalse((alias.parent / build.NATIVE_ALIAS_MANIFEST).exists())
+
+    def test_msvc_alias_kept_when_canonical_content_differs(self):
+        exe = self.fake_native("AudioSimilarityGrouper.exe")
+        canonical = self.fake_native("_internal/msvcp140.dll", b"different")
+        alias = self.fake_native("_internal/msvcp140-hash.dll", b"identical MSVC")
+        local = self.fake_native("_internal/numpy.libs/msvcp140-hash.dll", b"identical MSVC")
+        consumer = self.fake_native("_internal/sklearn/consumer.pyd")
+        graph = {p: set() for p in (exe, canonical, alias, local, consumer)}
+        graph[consumer] = {alias.name}
+        with patch.object(build, "native_imports", side_effect=graph.__getitem__):
+            build.prune_windows_native_files(exe.parent, compact=True)
+        self.assertTrue(alias.exists())
+
+    def test_scientific_native_pruning_is_scoped_to_validated_modules(self):
+        exe = self.fake_native("AudioSimilarityGrouper.exe")
+        highs = self.fake_native("_internal/scipy/optimize/_highspy/_core.cp311-win_amd64.pyd")
+        hdbscan = self.fake_native("_internal/sklearn/cluster/_hdbscan/_tree.cp311-win_amd64.pyd")
+        required = self.fake_native("_internal/scipy/optimize/_highspy/_highs_options.cp311-win_amd64.pyd")
+        blas = self.fake_native("_internal/scipy.libs/libscipy_openblas.dll")
+        kmeans = self.fake_native("_internal/sklearn/cluster/_k_means_lloyd.cp311-win_amd64.pyd")
+        unrelated = self.fake_native("_internal/scipy/optimize/_highspy_other/_core.cp311-win_amd64.pyd")
+        graph = {p: set() for p in (exe, highs, hdbscan, required, blas, kmeans, unrelated)}
+        graph[kmeans] = {required.name}
+        with patch.object(build, "native_imports", side_effect=graph.__getitem__):
+            build.prune_windows_native_files(exe.parent, scientific_excludes=("scipy.optimize._highspy", "sklearn.cluster._hdbscan"), compact=True)
+        self.assertFalse(highs.exists())
+        self.assertFalse(hdbscan.exists())
+        for path in (required, blas, kmeans, unrelated):
+            self.assertTrue(path.exists())
+
+    def test_compact_qt_pruning_keeps_icon_and_platform_plugins(self):
+        exe = self.fake_native("AudioSimilarityGrouper.exe")
+        removed = [self.fake_native(f"_internal/PySide6/plugins/imageformats/{name}")
+                   for name in ("qicns.dll", "qtga.dll", "qwbmp.dll")]
+        kept = [self.fake_native(f"_internal/PySide6/plugins/{name}") for name in
+                ("imageformats/qico.dll", "imageformats/qsvg.dll", "platforms/qwindows.dll", "platforms/qoffscreen.dll")]
+        graph = {p: set() for p in (exe, *removed, *kept)}
+        with patch.object(build, "native_imports", side_effect=graph.__getitem__):
+            build.prune_windows_native_files(exe.parent, compact=True)
+        self.assertTrue(all(not p.exists() for p in removed))
+        self.assertTrue(all(p.exists() for p in kept))
+
+    def test_build_tool_metadata_cleanup_preserves_runtime_sboms_and_licenses(self):
+        bundle = self.root / "bundle"
+        metadata = bundle / "_internal/pyside6_essentials-6.12.1.dist-info"
+        sboms = metadata / "sboms"
+        sboms.mkdir(parents=True)
+        removed = [sboms / f"pyside6-tools-essentials-6.12.1.{suffix}" for suffix in ("cdx.json", "spdx", "spdx.json")]
+        kept = [sboms / "pyside6-essentials-6.12.1.spdx.json", metadata / "METADATA", metadata / "LICENSE"]
+        for path in removed + kept:
+            path.write_text("test", encoding="utf-8")
+        build.prune_build_metadata(bundle)
+        self.assertTrue(all(not p.exists() for p in removed))
+        self.assertTrue(all(p.exists() for p in kept))
+
+    def test_scientific_overlay_is_child_process_local(self):
+        env = {"PYTHONPATH": "existing", "PATH": "original"}
+        self.assertEqual(build.scientific_environment(self.root, env)["PYTHONPATH"],
+                         str(self.root) + os.pathsep + "existing")
+        self.assertEqual(env["PYTHONPATH"], "existing")
+        self.assertIs(build.scientific_environment(None, env), env)
+
+    def test_scientific_specialization_falls_back_if_numerical_results_change(self):
+        from tools import specialize_scientific as specialization
+        origin = self.root / "build-scientific/scipy/__init__.py"
+        baseline = {"result": {"digest": "original"}, "loaded": ["scipy.optimize._highspy"], "origins": {}}
+        altered = {"result": {"digest": "changed"}, "loaded": [], "origins": {"scipy": str(origin)}}
+        events = []
+
+        def run_probe(command, *, env):
+            output = Path(command[3])
+            events.append(output.stem)
+            if output.stem == "specialized":
+                self.assertIn(str(origin.parent.parent), env["PYTHONPATH"])
+                data = altered
+            else:
+                self.assertNotIn(str(origin.parent.parent), env.get("PYTHONPATH", ""))
+                data = baseline
+            output.write_text(json.dumps(data), encoding="utf-8")
+
+        with patch.object(build, "ROOT", self.root), \
+             patch.object(specialization, "create_overlay", return_value=["scipy"]), \
+             patch.object(build, "checked_run", side_effect=run_probe):
+            excludes, result, overlay = build.scientific_exclusions()
+        self.assertEqual(events, ["baseline", "specialized", "blocked"])
+        self.assertEqual(result, baseline["result"])
+        self.assertIsNone(overlay)
+        self.assertNotIn("scipy.optimize._highspy", excludes)
+
     def test_native_scan_failure_skips_optional_pruning_without_failing_build(self):
         exe = self.fake_native("AudioSimilarityGrouper.exe")
         optional = self.fake_native("_internal/Qt6Pdf.dll")
@@ -494,13 +615,16 @@ class BuildTests(unittest.TestCase):
             self.assertTrue((cwd / build.ONNX_MODEL_PATH).is_file())
             self.assertNotIn("tensorflow>=2.15", command)
             self.assertIn("--_compile", command)
+            self.assertNotIn("--reduced-onnxruntime", command)
+            self.assertNotIn("--lean-scientific", command)
             exe = build.built_executable(cwd)
             exe.parent.mkdir(parents=True)
             exe.write_bytes(b"new distribution")
 
         with patch.object(build, "ROOT", repo), patch.object(build, "temporary_build_cache_directory", return_value=self.cache), \
              patch.object(build, "ensure_uv", return_value="uv"), patch.object(build, "checked_run", side_effect=compile), \
-             patch.object(sys, "argv", ["build.py"]):
+             patch.object(build, "uv_bootstrap_supported", return_value=True), \
+             patch.object(sys, "argv", ["build.py", "--no-compact"]):
             self.assertEqual(build.main(), 0)
         self.assertEqual(build.built_executable(repo).read_bytes(), b"new distribution")
         self.assertEqual(original.read_bytes(), b"mock verified ONNX")
@@ -538,7 +662,7 @@ class BuildTests(unittest.TestCase):
              patch.object(build, "checked_run", side_effect=run_phase), \
              patch.object(reduced, "load_manifest", return_value={"wheel": wheel, "numpy_version": "2.3.5"}), \
              patch.object(reduced, "publish_cache", side_effect=lambda *a: phases.append("validated wheel cache")), \
-             patch.object(sys, "argv", ["build.py", "--compact"]):
+             patch.object(sys, "argv", ["build.py"]):
             self.assertEqual(build.main(), 0)
         # Cache publication is handled inside the isolated process, immediately
         # after numerical validation; this mock replaces that whole process.
@@ -576,7 +700,7 @@ class BuildTests(unittest.TestCase):
         with patch.object(build, "ROOT", repo), patch.object(build, "temporary_build_cache_directory", return_value=self.cache), \
              patch.object(build, "ensure_uv", return_value="uv"), patch.object(build, "prepare_onnx_model", return_value=None), \
              patch.object(build, "checked_run", side_effect=compile), patch.object(build, "BUNDLE_TENSORFLOW", "auto"), \
-             patch.object(sys, "argv", ["build.py"]):
+             patch.object(sys, "argv", ["build.py", "--no-compact"]):
             self.assertEqual(build.main(), 0)
         self.assertEqual(build.built_executable(repo).read_bytes(), b"mock TensorFlow distribution")
 
@@ -594,11 +718,29 @@ class BuildTests(unittest.TestCase):
 
         with patch.object(build, "ROOT", repo), patch.object(build, "temporary_build_cache_directory", return_value=self.cache), \
              patch.object(build, "ensure_uv", return_value="uv"), patch.object(build, "checked_run", side_effect=fail), \
-             patch.object(sys, "argv", ["build.py"]):
+             patch.object(sys, "argv", ["build.py", "--no-compact"]):
             with self.assertRaisesRegex(RuntimeError, "compiler failure"):
                 build.main()
         self.assertEqual(exe.read_bytes(), b"previous distribution")
         self.assertFalse(workspaces[0].exists())
+
+    def test_internal_compile_does_not_inherit_public_default(self):
+        with patch.object(build, "uv_bootstrap_supported", return_value=True), \
+             patch.object(sys, "argv", ["build.py", "--_compile"]), \
+             patch.object(build, "compile_stage") as compile_stage:
+            self.assertEqual(build.main(), 0)
+        compile_stage.assert_called_once_with(lean_scientific=False, reduced_onnxruntime=False)
+
+    def test_explicit_compact_alias_and_incompatible_switches(self):
+        with patch.object(build, "uv_bootstrap_supported", return_value=True), \
+             patch.object(sys, "argv", ["build.py", "--_compile", "--compact"]), \
+             patch.object(build, "compile_stage") as compile_stage:
+            self.assertEqual(build.main(), 0)
+        compile_stage.assert_called_once_with(lean_scientific=True, reduced_onnxruntime=True)
+        for argv in (["--compact", "--no-compact"], ["--no-compact", "--lean-scientific"],
+                     ["--test-only", "--compact"]):
+            with patch.object(sys, "argv", ["build.py", *argv]), self.assertRaises(SystemExit):
+                build.main()
 
     def test_test_only_without_coverage_runs_in_temporary_copy(self):
         repo = self.fake_checkout()

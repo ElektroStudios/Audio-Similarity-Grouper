@@ -185,13 +185,15 @@ python build.py
 
 `build.py` prepares uv automatically on Windows x64, resolves dependencies in isolated environments, converts and verifies YAMNet against TensorFlow when needed, runs the test suite, packages the application with PyInstaller, and runs its headless self-test. The application ends up in `dist\AudioSimilarityGrouper\`, normally without TensorFlow.
 
-For experimental compact packaging on Windows x64 (requires Git and Visual Studio C++ build tools):
+On Windows x64, the default onedir build uses compact packaging: it builds or reuses a model-specific ONNX Runtime wheel and validates scientific-library exclusions against the original wheels. YAMNet and the clustering algorithms remain unchanged. The first native build requires Git and Visual Studio C++ build tools; subsequent builds reuse the verified wheel while its cache key matches.
+
+To build with the official ONNX Runtime and conventional scientific packaging instead:
 
 ```bat
-python build.py --compact
+python build.py --no-compact
 ```
 
-This builds a reduced ONNX Runtime and probes optional SciPy/scikit-learn exclusions without modifying YAMNet. Use `--reduced-onnxruntime` or `--lean-scientific` to test either optimization separately.
+`--compact` remains an explicit alias for the default. Use `--reduced-onnxruntime` or `--lean-scientific` alone to select only one optimization. On other platforms, conventional packaging remains the default.
 
 Build tools, caches and intermediate files are stored under `%TEMP%\AudioSimilarityGrouper` on Windows. No packages are installed into your Python installation, and no `.venv` is created in the repository.
 

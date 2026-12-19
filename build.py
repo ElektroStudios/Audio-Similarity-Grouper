@@ -19,7 +19,8 @@ What it does (no Python knowledge required):
   7. Runs the built executable in headless self-test mode (decoding, inference, clustering, Qt plugins),
      reports the distribution size and publishes the application to 'dist'.
 
-Optional --compact enables model-specific ONNX Runtime and lean scientific packaging.
+Compact packaging is the default for Windows x64 onedir builds. Use --no-compact
+for the official runtime and conventional scientific packaging.
 
 Build caches and intermediate files are stored in the system temporary directory
 (%TEMP%\\AudioSimilarityGrouper on Windows), without creating a .venv in the repository.
@@ -428,19 +429,20 @@ def ensure_icon() -> Path:
     return icon
 
 
-def run_tests() -> None:
+def run_tests(*, scientific_overlay: Path | None = None) -> None:
     banner(5, "Running automated tests (pytest)")
     if not RUN_TESTS_BEFORE_BUILD:
         print("  [SKIP] RUN_TESTS_BEFORE_BUILD = False")
         return
-    env = dict(os.environ, QT_QPA_PLATFORM="offscreen")
+    env = scientific_environment(scientific_overlay, dict(os.environ, QT_QPA_PLATFORM="offscreen"))
     if run([sys.executable, "-B", "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests"], env=env):
         if not ask_yes_no("Build anyway?"):
             raise RuntimeError("Build stopped after failing tests.")
         print("  [WARN] Continuing despite the failed tests.")
 
 
-def build(icon: Path, onnx_model: Path | None, *, scientific_excludes=()) -> Path:
+def build(icon: Path, onnx_model: Path | None, *, scientific_excludes=(),
+          scientific_overlay: Path | None = None, compact_science=False) -> Path:
     bundle_tf = should_bundle_tensorflow(onnx_model, BUNDLE_TENSORFLOW)
     banner(6, f"Compiling with PyInstaller ({'--onefile' if BUILD_ONEFILE else '--onedir'}, "
               f"{'WITH TensorFlow' if bundle_tf else 'ONNX Runtime, without TensorFlow'})")
@@ -450,6 +452,8 @@ def build(icon: Path, onnx_model: Path | None, *, scientific_excludes=()) -> Pat
            "--workpath", str(ROOT / "build"), "--specpath", str(ROOT / "build"),
            "--add-data", f"{icon}{os.pathsep}assets", "--collect-submodules", "audio_similarity_grouper",
            "--hidden-import", "soxr", "--hidden-import", "soundfile", "--hidden-import", "blake3", "--hidden-import", "xxhash"]
+    if scientific_overlay is not None:
+        cmd += ["--paths", str(scientific_overlay)]
     if os.name == "nt" and not BUILD_ONEFILE:
         cmd += ["--runtime-hook", str(ROOT / "tools/pyinstaller_dll_paths.py")]
     if onnx_model is not None:
@@ -467,18 +471,20 @@ def build(icon: Path, onnx_model: Path | None, *, scientific_excludes=()) -> Pat
         excluded += TENSORFLOW_MODULES
     for module in excluded:
         cmd += ["--exclude-module", module]
-    checked_run(cmd + [str(ROOT / ENTRY_SCRIPT)])
+    checked_run(cmd + [str(ROOT / ENTRY_SCRIPT)], env=scientific_environment(scientific_overlay, dict(os.environ)))
     exe = built_executable(ROOT)
     if not exe.is_file():
         raise RuntimeError(f"Expected executable not found: {exe}")
     if onnx_model is not None and not BUILD_ONEFILE:
         verify_packaged_model(onnx_model, exe.parent / "_internal" / ONNX_MODEL_PATH)
     if os.name == "nt" and not BUILD_ONEFILE:
-        prune_windows_native_files(exe.parent)
+        prune_windows_native_files(exe.parent, scientific_excludes=scientific_excludes, compact=compact_science)
     else:
         prune_unused_qt_files(exe)
     if not BUILD_ONEFILE:
         prune_scientific_build_data(exe.parent)
+        if compact_science:
+            prune_build_metadata(exe.parent)
     return exe
 
 
@@ -516,7 +522,7 @@ def verify_packaged_model(source: Path, packaged: Path) -> None:
     print(f"  [MODEL] Packaged ONNX SHA-256: {file_sha256(packaged)}")
 
 
-def windows_qt_candidate(path: Path) -> bool:
+def windows_qt_candidate(path: Path, *, compact=False) -> bool:
     """Recognize optional Qt DLLs at either PyInstaller layout, not just PySide6."""
     parts = tuple(part.lower() for part in path.parts)
     name = path.name.lower()
@@ -529,7 +535,8 @@ def windows_qt_candidate(path: Path) -> bool:
             return True
     if "pyside6" in parts and "plugins" in parts:
         return (("platforminputcontexts" in parts and "virtualkeyboard" in name)
-                or ("imageformats" in parts and name == "qpdf.dll"))
+                or ("imageformats" in parts and name in (
+                    {"qpdf.dll", "qicns.dll", "qtga.dll", "qwbmp.dll"} if compact else {"qpdf.dll"})))
     return False
 
 
@@ -604,8 +611,60 @@ def duplicate_blas_dlls(internal: Path, retained: set[Path], imports: dict[Path,
     return duplicates
 
 
-def prune_windows_native_files(bundle: Path) -> None:
-    """Remove only explicit unused Qt features and verified redundant BLAS DLLs."""
+def scientific_native_candidate(path: Path, exclusions) -> bool:
+    if path.suffix.lower() != ".pyd" or len(path.parts) < 2:
+        return False
+    if path.parts[0] not in {"numpy", "scipy", "sklearn"}:
+        return False
+    module = ".".join((*path.parts[:-1], path.name.split(".", 1)[0]))
+    return any(module == name or module.startswith(name + ".") for name in exclusions)
+
+
+NATIVE_ALIAS_MANIFEST = "asg-native-aliases.json"
+
+
+def msvc_alias_candidates(internal: Path, retained: set[Path], imports: dict[Path, set[str]]) -> dict[Path, Path]:
+    """Use a wheel-local, identical MSVC alias if no early PE needs the root copy.
+
+    The runtime hook preloads these exact aliases by absolute path before any
+    third-party extension is imported. Root/bootloader dependencies (including
+    their transitive imports) must still resolve without the runtime hook.
+    """
+    canonical = internal / "msvcp140.dll"
+    if canonical not in retained:
+        return {}
+    digest = file_sha256(canonical)
+    by_name = {}
+    for path in retained:
+        by_name.setdefault(path.name.lower(), set()).add(path)
+    result = {}
+    for root in retained:
+        if root.parent != internal or not root.name.lower().startswith("msvcp140-") or root.suffix.lower() != ".dll":
+            continue
+        copies = by_name[root.name.lower()] - {root}
+        local = [path for path in copies if path.parent in (internal / "numpy.libs", internal / "scipy.libs")]
+        if len(local) != 1 or len(copies) != 1 or file_sha256(root) != digest or file_sha256(local[0]) != digest:
+            continue
+        # Any root binary might be loaded by the bootloader before our hook.
+        early = {p for p in retained if p.parent in (internal, internal.parent)} - {root}
+        pending = list(early)
+        while pending:
+            for name in imports[pending.pop()]:
+                for dependency in by_name.get(name, ()):
+                    if dependency not in early:
+                        early.add(dependency)
+                        pending.append(dependency)
+        if root not in early:
+            result[root] = local[0]
+        else:
+            consumers = sorted(str(path.relative_to(internal.parent)) for path in early
+                               if root.name.lower() in imports[path] and path != root)
+            print(f"  [KEEP] Root MSVC alias {root.name} needed before runtime hook: {', '.join(consumers)}", flush=True)
+    return result
+
+
+def prune_windows_native_files(bundle: Path, *, scientific_excludes=(), compact=False) -> None:
+    """Remove verified unused Qt/scientific binaries and redundant wheel DLLs."""
     internal = bundle / "_internal"
     if not internal.is_dir():
         print(f"  [WARN] Native DLL pruning skipped: dependency directory not found: {internal}")
@@ -614,25 +673,41 @@ def prune_windows_native_files(bundle: Path) -> None:
     binaries = {p for p in files if p.suffix.lower() in {".dll", ".pyd", ".exe"}}
     binaries.update(p for p in bundle.glob("*.exe") if p.is_file())
     candidates = {p for p in binaries if p.is_relative_to(internal)
-                  and PRUNE_UNUSED_QT_FILES and windows_qt_candidate(p.relative_to(internal))}
+                  and PRUNE_UNUSED_QT_FILES and windows_qt_candidate(p.relative_to(internal), compact=compact)}
+    scientific = {p for p in binaries if p.is_relative_to(internal)
+                  and scientific_native_candidate(p.relative_to(internal), scientific_excludes)}
+    candidates |= scientific
     # Inspect before deleting anything. Include the EXE and delay-load imports.
     try:
         imports = {p: native_imports(p) for p in binaries}
         required = required_qt_candidates(binaries, candidates, imports)
         retained = binaries - (candidates - required)
         duplicates = duplicate_blas_dlls(internal, retained, imports)
+        aliases = msvc_alias_candidates(internal, retained - duplicates, imports) if compact else {}
     except Exception as exc:  # Optional optimization; keep every file if inspection is inconclusive.
         print(f"  [WARN] Native DLL pruning skipped: {type(exc).__name__}: {exc}")
         return
     translations = {p for p in files if PRUNE_UNUSED_QT_FILES and p.suffix.lower() == ".qm"
                     and p.is_relative_to(internal / "PySide6" / "translations")}
-    removed = (candidates - required) | duplicates | translations
+    # Store only aliases actually removed by the new cross-package optimization.
+    # The ordinary BLAS deduplication retains its existing safety checks.
+    if aliases:
+        manifest = internal / NATIVE_ALIAS_MANIFEST
+        manifest.write_text(json.dumps(sorted(path.relative_to(internal).as_posix() for path in aliases.values())),
+                            encoding="utf-8")
+    removed = (candidates - required) | duplicates | set(aliases) | translations
+    scientific_removed = scientific & removed
+    if compact:
+        print(f"  [SCIENCE NATIVE] Removed {len(scientific_removed)} validated native extensions after PyInstaller "
+              f"({format_size(sum(p.stat().st_size for p in scientific_removed))}).", flush=True)
+    for root, local in sorted(aliases.items()):
+        print(f"  [NATIVE ALIAS] Retaining {local.relative_to(internal)} instead of redundant root {root.name}", flush=True)
     freed = sum(p.stat().st_size for p in removed)
     for path in sorted(removed):
         print(f"  [PRUNE] {path.relative_to(bundle)} ({format_size(path.stat().st_size)})")
         path.unlink()
     for path in sorted(required):
-        print(f"  [KEEP] Optional Qt binary referenced by a retained PE: {path.relative_to(bundle)}")
+        print(f"  [KEEP] Optional binary referenced by a retained PE: {path.relative_to(bundle)}")
     qt = internal / "PySide6"
     if qt.is_dir():
         for path in sorted((p for p in qt.rglob("*") if p.is_dir()), key=lambda p: len(p.parts), reverse=True):
@@ -681,6 +756,23 @@ def prune_scientific_build_data(bundle: Path) -> None:
             if path.is_dir() and not path.is_symlink() and not any(path.iterdir()):
                 path.rmdir()
     print(f"  [SCIENCE DATA] Removed {removed:,} build/example/test files ({format_size(freed)}).", flush=True)
+
+
+def prune_build_metadata(bundle: Path) -> None:
+    """Drop SBOMs for PySide's build tools, which are not part of this app.
+
+    Preserve the runtime SBOM, all license/notice files and version metadata.
+    The wheel and its original metadata remain in the temporary uv cache.
+    """
+    internal = bundle / "_internal"
+    removed, freed = 0, 0
+    for metadata in internal.glob("pyside6_essentials-*.dist-info"):
+        for path in (metadata / "sboms").glob("pyside6-tools-essentials-*"):
+            if path.is_file() and not path.is_symlink() and path.name.endswith((".cdx.json", ".spdx", ".spdx.json")):
+                freed += path.stat().st_size
+                path.unlink()
+                removed += 1
+    print(f"  [METADATA] Removed {removed} build-tool SBOM files ({format_size(freed)}).", flush=True)
 
 
 def print_dependency_versions() -> None:
@@ -755,23 +847,72 @@ def self_test(exe: Path, *, bundle_tf: bool, clustering_reference=None, required
     print(f"\n  Output size: {format_size(size)} ({files:,} files, {folders:,} folders)")
 
 
-def scientific_exclusions() -> tuple[list[str], dict]:
-    """Probe the resolved libraries in clean processes, before excluding optional APIs."""
+def scientific_environment(overlay: Path | None, env: dict[str, str]) -> dict[str, str]:
+    """Select physical staging copies in child processes, not the global environment."""
+    if overlay is None:
+        return env
+    return dict(env, PYTHONPATH=os.pathsep.join(filter(None, (str(overlay), env.get("PYTHONPATH")))))
+
+
+def scientific_exclusions() -> tuple[list[str], dict, Path | None]:
+    """Compare the original wheels, specialized copies, then blocked imports."""
     from tools.probe_scientific import select_candidates
+    from tools.specialize_scientific import create_overlay
 
     script = ROOT / "tools/probe_scientific.py"
     env = dict(os.environ, OMP_NUM_THREADS="1", OPENBLAS_NUM_THREADS="1", MKL_NUM_THREADS="1")
+    overlay = ROOT / "build-scientific"
     with tempfile.TemporaryDirectory(prefix="scientific-") as temp:
-        baseline, blocked = Path(temp) / "baseline.json", Path(temp) / "blocked.json"
-        checked_run([sys.executable, "-B", script, baseline], env=env)
-        reference = json.loads(baseline.read_text(encoding="utf-8"))
-        candidates = select_candidates(reference["loaded"])
-        checked_run([sys.executable, "-B", script, blocked, "--exclude", *candidates], env=env)
-        comparison = json.loads(blocked.read_text(encoding="utf-8"))
-        if reference["result"] != comparison["result"]:
-            raise RuntimeError("Scientific exclusion probe changed the clustering results.")
+        directory = Path(temp)
+
+        def probe(name, candidate_env, exclusions=None):
+            output = directory / (name + ".json")
+            command = [sys.executable, "-B", script, output]
+            if exclusions is not None:
+                command += ["--exclude", *exclusions]
+            checked_run(command, env=candidate_env)
+            return json.loads(output.read_text(encoding="utf-8"))
+
+        reference = probe("baseline", env)
+        selected = reference
+        selected_overlay = None
+        packages = []
+        try:
+            packages = create_overlay(overlay)
+            if packages:
+                specialized = probe("specialized", scientific_environment(overlay, env))
+                if any(not Path(specialized["origins"][name]).resolve().is_relative_to(overlay.resolve())
+                       for name in packages):
+                    raise RuntimeError("Scientific probe did not use the staged package copies.")
+                if specialized["result"] != reference["result"]:
+                    raise RuntimeError("Specialized scientific results differ from the original wheels.")
+                selected, selected_overlay = specialized, overlay
+                print("  [SCIENCE] Validated private lazy-import copies: " + ", ".join(packages), flush=True)
+            else:
+                print("  [SCIENCE] No recognized eager-import layout; retaining original wheels.", flush=True)
+        except (OSError, ValueError, SyntaxError, KeyError, RuntimeError, subprocess.CalledProcessError) as exc:
+            print(f"  [WARN] Scientific specialization skipped: {exc}", flush=True)
+        candidates = select_candidates(selected["loaded"])
+        try:
+            comparison = probe("blocked", scientific_environment(selected_overlay, env), candidates)
+            if selected_overlay is not None and any(
+                    not Path(comparison["origins"][name]).resolve().is_relative_to(overlay.resolve()) for name in packages):
+                raise RuntimeError("Blocked scientific probe did not use the staged package copies.")
+            if comparison["result"] != reference["result"]:
+                raise RuntimeError("Scientific exclusion probe changed the clustering results.")
+        except (OSError, ValueError, KeyError, RuntimeError, subprocess.CalledProcessError) as exc:
+            if selected_overlay is None:
+                raise
+            # A new library version may need an eagerly imported helper. Keep
+            # the original wheels rather than ship a failed specialization.
+            print(f"  [WARN] Specialized exclusions rejected; using original wheels: {exc}", flush=True)
+            selected_overlay = None
+            candidates = select_candidates(reference["loaded"])
+            comparison = probe("original-blocked", env, candidates)
+            if comparison["result"] != reference["result"]:
+                raise RuntimeError("Scientific exclusion probe changed the clustering results.")
     print("  [SCIENCE] Validated optional exclusions: " + ", ".join(candidates), flush=True)
-    return candidates, reference["result"]
+    return candidates, reference["result"], selected_overlay
 
 
 def bundle_inventory(bundle: Path) -> None:
@@ -831,9 +972,13 @@ def compile_stage(*, lean_scientific=False, reduced_onnxruntime=False) -> None:
                 print("  [ORT] Verified wheel cached before application packaging.", flush=True)
             except OSError as exc:
                 print(f"  [WARN] Could not cache the verified reduced wheel: {exc}", flush=True)
-    exclusions, clustering_reference = scientific_exclusions() if lean_scientific else ([], None)
-    run_tests()
-    exe = build(icon, model, scientific_excludes=exclusions) if lean_scientific else build(icon, model)
+    exclusions, clustering_reference, overlay = scientific_exclusions() if lean_scientific else ([], None, None)
+    if lean_scientific:
+        run_tests(scientific_overlay=overlay)
+        exe = build(icon, model, scientific_excludes=exclusions, scientific_overlay=overlay, compact_science=True)
+    else:
+        run_tests()
+        exe = build(icon, model)
     if runtime_info is not None:
         reduced.verify_native_files(exe.parent / "_internal", runtime_info)
         print("  [ORT] Packaged reduced runtime binary hashes verified.", flush=True)
@@ -909,12 +1054,19 @@ def main() -> int:
     modes.add_argument("--_compile", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--coverage", action="store_true", help="Write coverage.xml (requires --test-only).")
     parser.add_argument("--model-from", type=Path, help="Reuse an existing verified yamnet.onnx and its adjacent JSON, byte for byte.")
-    parser.add_argument("--compact", action="store_true", help="Use both reduced ONNX Runtime and lean scientific packaging (Windows x64, experimental).")
+    compact_mode = parser.add_mutually_exclusive_group()
+    compact_mode.add_argument("--compact", action="store_true", help="Use reduced ONNX Runtime and lean scientific packaging (default for Windows x64 onedir).")
+    compact_mode.add_argument("--no-compact", action="store_true", help="Use the official ONNX Runtime and conventional scientific packaging.")
     parser.add_argument("--reduced-onnxruntime", action="store_true", help="Build and verify a model-specific ONNX Runtime wheel (Windows x64, experimental).")
     parser.add_argument("--lean-scientific", action="store_true", help="Probe and exclude optional SciPy/scikit-learn modules from the frozen app (experimental).")
     args = parser.parse_args()
-    reduce_ort = args.compact or args.reduced_onnxruntime
-    lean_science = args.compact or args.lean_scientific
+    if args.no_compact and (args.reduced_onnxruntime or args.lean_scientific):
+        parser.error("--no-compact cannot be combined with individual compact options.")
+    distribution = not (args.test_only or args.prepare_model or args.run_source or args._compile)
+    default_compact = (distribution and not args.no_compact and not args.reduced_onnxruntime
+                       and not args.lean_scientific and uv_bootstrap_supported() and not BUILD_ONEFILE)
+    reduce_ort = args.compact or args.reduced_onnxruntime or default_compact
+    lean_science = args.compact or args.lean_scientific or default_compact
     if (reduce_ort or lean_science) and (args.test_only or args.prepare_model or args.run_source):
         parser.error("Compact packaging options require a distribution build.")
     if reduce_ort and (not uv_bootstrap_supported() or BUILD_ONEFILE):
@@ -927,6 +1079,8 @@ def main() -> int:
         compile_stage(lean_scientific=lean_science, reduced_onnxruntime=reduce_ort)
         return 0
     check_python()
+    if distribution and not (reduce_ort or lean_science or args.no_compact):
+        print("  [BUILD MODE] Conventional packaging: reduced runtime requires Windows x64 onedir.", flush=True)
     cache_root = temporary_build_cache_directory()
     cache_root.mkdir(parents=True, exist_ok=True)
     banner(2, "Preparing uv and temporary build workspace")
@@ -963,7 +1117,7 @@ def main() -> int:
             return 0
         bundle_tf = should_bundle_tensorflow(model, BUNDLE_TENSORFLOW)
         if (reduce_ort or lean_science) and bundle_tf:
-            raise RuntimeError("Compact packaging requires a verified ONNX model without TensorFlow.")
+            raise RuntimeError("Compact packaging requires a verified ONNX model without TensorFlow. Use --no-compact for the conventional fallback.")
         packages = list(BUILD_PACKAGES)
         if RUN_TESTS_BEFORE_BUILD:
             packages.extend(TEST_PACKAGES)

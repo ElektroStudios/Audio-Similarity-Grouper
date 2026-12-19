@@ -1,7 +1,7 @@
 """Conservative scientific-package exclusions for the frozen application only.
 
-Test the actual resolved versions in fresh processes. No runtime library is
-modified; PyInstaller's dependency graph and native hooks remain authoritative.
+Test the actual resolved versions in fresh processes. Optional import placement
+changes are made only in a private staging copy, never in installed libraries.
 """
 from __future__ import annotations
 
@@ -16,12 +16,20 @@ ROOT = Path(__file__).resolve().parents[1]
 # distance calculation, numerical kernels, or shared private utilities.
 CANDIDATES = (
     'scipy.datasets', 'scipy.odr', 'scipy.io', 'scipy.ndimage', 'scipy.fftpack',
+    'scipy.cluster', 'scipy.signal', 'scipy.optimize._highspy', 'scipy.optimize._highs',
+    'scipy.optimize._linprog_highs', 'numpy._core._multiarray_tests', 'numpy.core._multiarray_tests',
     'sklearn.datasets', 'sklearn.ensemble', 'sklearn.tree', 'sklearn.svm',
     'sklearn.neural_network', 'sklearn.gaussian_process', 'sklearn.cross_decomposition',
     'sklearn.naive_bayes', 'sklearn.discriminant_analysis', 'sklearn.feature_extraction',
     'sklearn.feature_selection', 'sklearn.calibration', 'sklearn.semi_supervised',
     'sklearn.inspection', 'sklearn.manifold', 'sklearn.impute',
     'sklearn.experimental', 'sklearn.mixture', 'sklearn.compose',
+    'sklearn.cluster._affinity_propagation', 'sklearn.cluster._agglomerative',
+    'sklearn.cluster._hierarchical_fast', 'sklearn.cluster._bicluster',
+    'sklearn.cluster._birch', 'sklearn.cluster._bisect_k_means', 'sklearn.cluster._dbscan',
+    'sklearn.cluster._dbscan_inner', 'sklearn.cluster._hdbscan', 'sklearn.cluster._mean_shift',
+    'sklearn.cluster._optics', 'sklearn.cluster._spectral', 'sklearn.linear_model',
+    'sklearn.decomposition', 'sklearn.neighbors',
 )
 
 
@@ -54,7 +62,9 @@ def probe(exclusions=()):
     try:
         from audio_similarity_grouper.selftest import _check_clustering
         result = _check_clustering()
-        return {'result': result, 'loaded': sorted(sys.modules)}
+        return {'result': result, 'loaded': sorted(sys.modules),
+                'origins': {name: sys.modules[name].__file__ for name in ('scipy', 'sklearn')
+                            if name in sys.modules}}
     finally:
         sys.meta_path.remove(finder)
 
